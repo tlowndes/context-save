@@ -2,7 +2,7 @@
 
 Spots the emails you've been avoiding and turns each one into a single tiny step, like "Reply yes or no to Sam". Built for ADHD brains, where an unanswered email gets heavier every day it sits there.
 
-A Windows 10/11 tray app for **Proton Mail** via **Proton Mail Bridge**. It never sends, deletes or marks anything as read. The only change it makes is moving mail into your own folders from the Sort tab, always with Undo. Mail stays on your PC, unless you tap **Ask Claude** on one email.
+A Windows 10/11 tray app for **Proton Mail** via **Proton Mail Bridge**. It never sends anything, never deletes for good and never marks anything as read. The only changes it makes are moves: into your own folders or Archive, or into Proton's bin for Delete. Each one asks first (or is one you've set up) and has an Undo. Mail stays on your PC, unless you tap **Ask Claude** on one email.
 
 Built with Tauri 2, Rust, React and TypeScript, on the same shell and look as [Context Save](../README.md). It lives in this repo for now and can move to its own later.
 
@@ -52,7 +52,9 @@ Each email you're avoiding gets one step you can do in a few minutes, written by
 
 **Make it smaller** steps down ("Open the email from Sam and start a reply" → "Write the first word of a reply to Sam" → …) and never repeats the step you just had. **Done** takes it off your list; if it's still unanswered it comes back tomorrow. The step is kept with the mark, so reopening it doesn't rerun the model.
 
-**Read the email** shows the original email inside Next Step: sender and subject in bold, the body below. Proton has no reliable link to one email, so this is the way back to it. It's read-only and fetched fresh from Bridge each time you open it (with `BODY.PEEK`, so it stays unread). The body is only held while it's on screen and is never saved, in the vault or anywhere else. **Hide** drops it.
+**Read the email** shows the original email inside Next Step: sender and subject in bold, the body below. Proton has no reliable link to one email, so this is the way back to it. It's fetched fresh from Bridge each time you open it (with `BODY.PEEK`, so it stays unread). The body is only held while it's on screen and is never saved, in the vault or anywhere else. **Hide** drops it.
+
+Under the email, **Archive** and **Delete** each ask first, then take it out of your inbox (Delete moves it to Proton's bin, never further) and mark the step done. Undo puts the email and the step back. **Unsubscribe** shows when the email has a `List-Unsubscribe` link (see below).
 
 ## Into your vault
 
@@ -76,13 +78,21 @@ The **Sort** tab groups the rest of your inbox by sender and suggests a folder f
 
 Tap **Move**, pick another folder, or **Leave** (hides that sender for a fortnight). Moving a sender to the same folder **3 times in a row** makes them trusted, and their mail then moves by itself on each check (Settings → switch it off). Everything moved today is listed with Undo, and an Undo stops that sender being trusted.
 
-It only moves between the inbox, **Archive** and your own **Folders/…** (never Trash, Spam or labels). Never sorted, by hand or by itself: emails from real people you haven't answered, emails you said you're avoiding, and anyone on "Never show". Choices live in `sorting.json` beside `marks.json`.
+Each sender also has **Archive**, **Delete** and, for newsletters, **Unsubscribe**. Each asks first.
+
+- **Archive** moves their inbox mail to Archive. It doesn't count towards trusting them.
+- **Delete** moves it to Proton's bin. Next Step never empties the bin or deletes anything for good, so Undo (or Proton) can always bring it back.
+- **Unsubscribe** opens the sender's own `List-Unsubscribe` link: the web page in your browser, or, if they only take an email, a draft in your mail app that you send yourself. Next Step never fetches the link or sends anything.
+
+Archive and Delete show under "Moved today" with Undo.
+
+Sort only files between the inbox, **Archive** and your own **Folders/…** (never Spam or labels); Delete is the only move into the bin. Never sorted, by hand or by itself: emails from real people you haven't answered, emails you said you're avoiding, and anyone on "Never show". Choices live in `sorting.json` beside `marks.json`.
 
 ## Privacy
 
 - The Rust side connects only to a loopback address (`127.0.0.1`, `localhost`, `::1`) and refuses anything else. Because of that, it accepts Bridge's self-signed certificate.
 - Folders are opened with `EXAMINE` (read-only) for reading, and everything is fetched with `BODY.PEEK`, so nothing is marked as read. The list only reads headers; one email's body (the first 256 KB) is read only when you open its step, and it isn't stored.
-- The web view has no network access at all (see the CSP in `tauri.conf.json`). The only other connections the Rust side makes are the one-off model download from Hugging Face and Ask Claude.
+- The web view has no network access at all (see the CSP in `tauri.conf.json`). The only other connections the Rust side makes are the one-off model download from Hugging Face and Ask Claude. Unsubscribe links are handed to your own browser or mail app, only `https`, `http` and `mailto` ones, and only when you confirm.
 
 ## Architecture
 
@@ -98,13 +108,15 @@ src/
     tasks.ts     Tasks-plugin lines: ids, add, tick, untick, remove
   services/    Uses the ports below
     inbox.ts     Check mail, mark, snooze, undo
+    email.ts     The email view, and Archive / Delete from it
     steps.ts     Picks Claude / built-in model / template, remembers the step
-    sort.ts      Sort tab: check, move, undo, leave, auto-move, model guesses
+    sort.ts      Sort tab: check, move, archive, delete, unsubscribe, undo, leave, auto-move, model guesses
     tasks.ts     Add a step to the vault, tick it when you reply
   platform/    desktop.ts (Tauri) and mock.ts (browser preview)
   ui/          Panel.tsx (tray flyout), StepScreen.tsx, SortScreen.tsx and Settings.tsx
 src-tauri/src/
-  mail.rs      Bridge over IMAP: STARTTLS, EXAMINE, BODY.PEEK fetches, folder list, UID MOVE
+  mail.rs      Bridge over IMAP: STARTTLS, EXAMINE, BODY.PEEK fetches, folder list, UID MOVE (folders, Archive, bin)
+  links.rs     Opens an unsubscribe link in your browser or mail app
   model.rs     Built-in model: download + checksum, candle Qwen2, greedy decoding
   claude.rs    Ask Claude over the Messages API
   vault.rs     Reads and writes 00 - Inbox/Next steps.md only

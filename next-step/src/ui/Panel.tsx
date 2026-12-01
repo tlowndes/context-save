@@ -6,6 +6,7 @@ import type { Mark } from "../core/marks";
 import { check, loadMarks, markAvoiding, snooze, unmark, type InboxView } from "../services/inbox";
 import { nudgeTick } from "../services/nudge";
 import { finishStep, restoreMark, type StepView } from "../services/steps";
+import { clearEmail, undoClear, type Clear } from "../services/email";
 import { railCode } from "../core/tasks";
 import { SortScreen } from "./SortScreen";
 import { StepScreen } from "./StepScreen";
@@ -118,6 +119,14 @@ export function Panel({ shell }: { shell: Shell }) {
     await refresh();
   };
 
+  /** Archive or Delete from the email view: it's dealt with, so back to the list with an Undo for both. */
+  const clear = async (messageId: string, how: Clear) => {
+    const c = await clearEmail(shell.ports, messageId, how);
+    setOpen(null);
+    setUndo({ text: how === "bin" ? "Deleted. It's in Proton's bin." : "Archived. Off your list.", ids: [], run: () => undoClear(shell.ports, c) });
+    await refresh();
+  };
+
   const view = status.kind === "ready" ? status.view : null;
   const cards = view?.candidates.slice(0, MAX) ?? [];
 
@@ -143,7 +152,7 @@ export function Panel({ shell }: { shell: Shell }) {
   if (open) {
     return (
       <main className="panel tray">
-        <StepScreen shell={shell} messageId={open} hasClaudeKey={hasClaudeKey} onBack={() => void (setOpen(null), refresh())} onDone={(v) => void done(v)} onUndoable={onUndoable} />
+        <StepScreen shell={shell} messageId={open} hasClaudeKey={hasClaudeKey} onBack={() => void (setOpen(null), refresh())} onDone={(v) => void done(v)} onUndoable={onUndoable} onClear={(how) => clear(open, how)} />
         {footer}
       </main>
     );

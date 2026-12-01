@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawMessage } from "../../src/core/headers";
 import type { Ports } from "../../src/services/ports";
-import { checkSort, guessFolders, leaveSender, moveGroup, undoMove } from "../../src/services/sort";
+import { archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unsubscribeGroup } from "../../src/services/sort";
 import { daysAgo, fakePorts, fromSam, ME, raw, settings } from "../fakes";
 
 const news = (n: number, days = 1) =>
@@ -14,20 +14,23 @@ function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, op
   const idOf = (r: RawMessage) => /Message-ID: (.*)/.exec(r.headers)?.[1]?.trim() ?? "";
   const ports = fakePorts({ inbox: [], sent: [] });
   const calls: string[] = [];
+  const shift = (ids: string[], from: string, to: string) => {
+    calls.push(`${from}→${to}:${ids.length}`);
+    let n = 0;
+    for (const id of ids) {
+      const i = (boxes[from] ??= []).findIndex((r) => idOf(r) === id);
+      if (i >= 0) ((boxes[to] ??= []).push(...boxes[from].splice(i, 1)), n++);
+    }
+    return n;
+  };
   ports.mail = {
     fetch: async () => ({ inbox: [...boxes.INBOX], sent: [] }),
     message: async () => null,
     folders: async () => ["INBOX", "Sent", "Trash", ...Object.keys(boxes).filter((b) => b !== "INBOX"), "Labels/Work"],
     fetchFolder: async (f) => [...(boxes[f] ?? [])],
-    move: async (ids, from, to) => {
-      calls.push(`${from}→${to}:${ids.length}`);
-      let n = 0;
-      for (const id of ids) {
-        const i = boxes[from].findIndex((r) => idOf(r) === id);
-        if (i >= 0) (boxes[to].push(...boxes[from].splice(i, 1)), n++);
-      }
-      return n;
-    },
+    move: async (ids, from, to) => shift(ids, from, to),
+    trash: async (ids, from) => shift(ids, from, "Trash"),
+    restore: async (ids, to) => shift(ids, "Trash", to),
   };
   ports.model = { status: async () => ({ state: "ready" }), download: async () => undefined, generate: async () => (calls.push("model"), opts.generate ?? "none") };
   return { ports: ports as Ports, boxes, calls };
@@ -97,6 +100,60 @@ describe("moving", () => {
     const { ports } = setup([news(1), figma()]);
     await leaveSender(ports, "updates@figma.com");
     expect((await checkSort(ports, settings())).groups.map((g) => g.sender)).toEqual(["hello@designweekly.com"]);
+  });
+});
+
+describe("archive, delete and unsubscribe", () => {
+  it("archives a sender without counting towards trusting them, with Undo", async () => {
+    const { ports, boxes } = setup([news(1), news(2)]);
+    const v = await checkSort(ports, settings());
+    const m = await archiveGroup(ports, v.groups[0]);
+    expect(boxes.Archive).toHaveLength(2);
+    expect(boxes.INBOX).toHaveLength(0);
+    const after = await checkSort(ports, settings());
+    expect(after.moved[0]).toMatchObject({ to: "Archive", auto: false });
+    await undoMove(ports, m);
+    expect(boxes.INBOX).toHaveLength(2);
+    // Three archives never make a sender trusted.
+    for (const n of [3, 4, 5]) {
+      boxes.INBOX.push(news(n));
+      await archiveGroup(ports, (await checkSort(ports, settings())).groups[0]);
+    }
+    boxes.INBOX.push(news(6));
+    expect((await checkSort(ports, settings())).autoMoved).toBe(0);
+  });
+
+  it("deletes to the bin, never for good, and Undo takes it back out", async () => {
+    const { ports, boxes, calls } = setup([news(1), figma()]);
+    const v = await checkSort(ports, settings());
+    const m = await binGroup(ports, v.groups.find((g) => g.sender === "updates@figma.com")!);
+    expect(calls).toContain("INBOX→Trash:1");
+    expect(boxes.Trash).toHaveLength(1);
+    expect((await checkSort(ports, settings())).moved[0]).toMatchObject({ to: "Trash", name: "Figma" });
+    await undoMove(ports, m);
+    expect(calls).toContain("Trash→INBOX:1");
+    expect(boxes.INBOX).toHaveLength(2);
+  });
+
+  it("says so when there's nothing left to delete", async () => {
+    const { ports, boxes } = setup([figma()]);
+    const v = await checkSort(ports, settings());
+    boxes.INBOX.length = 0;
+    await expect(binGroup(ports, v.groups[0])).rejects.toThrow(/Nothing deleted/);
+  });
+
+  it("opens the sender's own unsubscribe link, web first", async () => {
+    const web = raw({ From: "Design Weekly <hello@designweekly.com>", To: ME, Subject: "Issue 9", "Message-ID": "<dw9@x>", "List-Unsubscribe": "<mailto:u@x>, <https://designweekly.com/u?t=1>" }, daysAgo(1));
+    const { ports } = setup([news(1, 3), web, figma()]);
+    const v = await checkSort(ports, settings());
+    const dw = v.groups.find((g) => g.sender === "hello@designweekly.com")!;
+    expect(dw.unsubscribe).toEqual({ web: "https://designweekly.com/u?t=1", mail: "mailto:u@x" });
+    expect(await unsubscribeGroup(ports, dw)).toBe("web");
+    expect((ports as unknown as { links: { opened: string[] } }).links.opened).toEqual(["https://designweekly.com/u?t=1"]);
+
+    const fig = v.groups.find((g) => g.sender === "updates@figma.com")!;
+    expect(fig.unsubscribe).toBeNull();
+    await expect(unsubscribeGroup(ports, fig)).rejects.toThrow(/doesn't give an unsubscribe link/);
   });
 });
 

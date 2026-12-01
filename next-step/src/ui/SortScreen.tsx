@@ -1,12 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { label, TRUST_AFTER, type Moved, type SortGroup, type Suggestion } from "../core/sort";
 import type { Shell } from "../platform/desktop";
-import { checkSort, guessFolders, leaveSender, moveGroup, undoMove, unleaveSender, type SortView } from "../services/sort";
+import { archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unleaveSender, unsubscribeGroup, type SortView } from "../services/sort";
 
 type Status = { kind: "loading" } | { kind: "ready"; view: SortView } | { kind: "error"; message: string };
 
 /** Groups shown at once. */
 const MAX = 6;
+
+type Act = "archive" | "bin" | "unsubscribe";
+
+const count = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
+
+/** The confirm line for each action: what happens, and the button that does it. */
+function ask(what: Act, g: SortGroup): { question: string; yes: string } {
+  const n = g.messageIds.length;
+  switch (what) {
+    case "archive":
+      return { question: `Archive ${count(n)} from ${g.name}?`, yes: "Archive" };
+    case "bin":
+      return { question: `Delete ${count(n)} from ${g.name}? ${n === 1 ? "It goes" : "They go"} to Proton's bin, so Undo can still bring ${n === 1 ? "it" : "them"} back.`, yes: "Delete" };
+    case "unsubscribe":
+      return g.unsubscribe?.web
+        ? { question: `Open ${g.name}'s unsubscribe page in your browser? You finish it there.`, yes: "Open it" }
+        : { question: `Open an unsubscribe email to ${g.name} in your mail app? Nothing sends until you press Send there.`, yes: "Open it" };
+  }
+}
 
 interface Props {
   shell: Shell;
@@ -34,6 +53,9 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [pick, setPick] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  /** The action waiting for a yes, one card at a time. */
+  const [confirm, setConfirm] = useState<{ sender: string; what: Act } | null>(null);
+  const [unsubbed, setUnsubbed] = useState<Record<string, "web" | "mail">>({});
 
   const refresh = useCallback(async () => {
     setStatus((s) => (s.kind === "ready" ? s : { kind: "loading" }));
@@ -64,6 +86,26 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
     try {
       const m = await moveGroup(shell.ports, g, folder);
       onUndoable(`Moved ${g.messageIds.length} to ${label(folder)}.`, () => undoMove(shell.ports, m));
+      await refresh();
+    } catch (e) {
+      setStatus({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Runs an action once it's been confirmed. Archive and Delete get an Undo; Unsubscribe happens in your browser. */
+  const confirmed = async (g: SortGroup, what: Act) => {
+    setConfirm(null);
+    setBusy(g.sender);
+    try {
+      if (what === "unsubscribe") {
+        const kind = await unsubscribeGroup(shell.ports, g);
+        setUnsubbed((u) => ({ ...u, [g.sender]: kind }));
+        return;
+      }
+      const m = what === "bin" ? await binGroup(shell.ports, g) : await archiveGroup(shell.ports, g);
+      onUndoable(`${what === "bin" ? "Deleted" : "Archived"} ${count(g.messageIds.length)} from ${g.name}.`, () => undoMove(shell.ports, m));
       await refresh();
     } catch (e) {
       setStatus({ kind: "error", message: e instanceof Error ? e.message : String(e) });
@@ -127,6 +169,30 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
                 </button>
                 <button className="btn" disabled={busy !== null} onClick={() => void leave(g)}>Leave</button>
               </div>
+              {confirm?.sender === g.sender ? (
+                <div className="confirm" role="group" aria-label="Are you sure?">
+                  <span>{ask(confirm.what, g).question}</span>
+                  <div className="row gap">
+                    <button className={`btn${confirm.what === "bin" ? " danger" : " primary"}`} autoFocus disabled={busy !== null} onClick={() => void confirmed(g, confirm.what)}>
+                      {ask(confirm.what, g).yes}
+                    </button>
+                    <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="row more-actions">
+                  <button className="link" disabled={busy !== null} onClick={() => setConfirm({ sender: g.sender, what: "archive" })}>Archive</button>
+                  <button className="link" disabled={busy !== null} onClick={() => setConfirm({ sender: g.sender, what: "bin" })}>Delete</button>
+                  {g.unsubscribe && (
+                    <button className="link" disabled={busy !== null} onClick={() => setConfirm({ sender: g.sender, what: "unsubscribe" })}>Unsubscribe</button>
+                  )}
+                </div>
+              )}
+              {unsubbed[g.sender] && (
+                <div className="why muted" role="status">
+                  {unsubbed[g.sender] === "web" ? "Opened their unsubscribe page in your browser." : "Opened an unsubscribe email in your mail app."} Finish there, then delete or archive what's left.
+                </div>
+              )}
             </article>
           );
         })}

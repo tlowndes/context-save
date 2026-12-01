@@ -190,3 +190,14 @@ textarea.field { resize: vertical; font: inherit; font-size: 14px; }
 .nudge-body { font-size: 13px; color: var(--text-2); }
 .nudge-actions { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .nudge-actions .btn { min-height: 32px; font-size: 12px; }
+
+/* Archive / Delete / Unsubscribe: quiet links, and a confirm line before any of them happens. */
+.more-actions, .card .row.more-actions { display: flex; gap: 20px; align-items: center; justify-content: flex-start; }
+.more-actions .link { font-size: 12px; color: var(--muted); }
+.more-actions .link:hover { color: var(--text); }
+.confirm { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--bg-raised); font-size: 13px; color: var(--text-2); }
+.confirm .row { display: flex; gap: 8px; justify-content: flex-start; }
+.confirm .btn { min-height: 32px; font-size: 13px; padding: 4px 14px; }
+.btn.danger { border: 0; background: #e5675c; color: #1a1a1a; font-weight: 600; }
+.btn.danger:hover { background: #f07a70; }
+.more-actions .link:disabled { opacity: 0.5; cursor: default; }

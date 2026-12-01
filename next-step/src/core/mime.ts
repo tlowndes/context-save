@@ -3,7 +3,7 @@
  * Only the first part of the newest message matters: quoted replies,
  * signatures and HTML furniture are dropped. Pure and unit-tested.
  */
-import { decodeWords, headerMap, parseAddresses } from "./headers";
+import { decodeWords, headerMap, parseAddresses, parseUnsubscribe, type Unsubscribe } from "./headers";
 
 const bytesFrom = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 
@@ -112,6 +112,8 @@ export interface ReadableEmail {
   body: string;
   /** True when the body was cut short (very long email, or only its start was fetched). */
   cut: boolean;
+  /** Its List-Unsubscribe links, if it's from a mailing list. */
+  unsubscribe: Unsubscribe | null;
 }
 
 /** Tidies text for reading: same line breaks, no runs of blank lines or stray spaces. */
@@ -145,5 +147,6 @@ export function readableEmail(raw: string, max = 20_000): ReadableEmail {
     date: Number.isNaN(parsed) ? null : new Date(parsed),
     body: cut ? `${text.slice(0, max).trimEnd()}…` : text,
     cut,
+    unsubscribe: parseUnsubscribe(h.get("list-unsubscribe")),
   };
 }

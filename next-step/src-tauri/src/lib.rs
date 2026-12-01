@@ -1,6 +1,6 @@
 //! Next Step desktop shell. Spotting and deciding live in TypeScript; this
 //! side owns what only native code can do: the tray, reading mail from
-//! Bridge (and moving it, for the Sort tab), the one tasks note in the vault, the Credential Manager, the built-in model, Ask Claude and the
+//! Bridge (and moving it: Sort, Archive and Delete to the bin), opening unsubscribe links, the one tasks note in the vault, the Credential Manager, the built-in model, Ask Claude and the
 //! app's small files.
 mod claude;
 mod mail;
@@ -9,6 +9,7 @@ mod secrets;
 mod settings;
 mod tray;
 mod flightdeck;
+mod links;
 mod vault;
 mod windows;
 
@@ -105,6 +106,22 @@ async fn move_messages(state: State<'_, AppState>, message_ids: Vec<String>, fro
 }
 
 #[tauri::command]
+async fn trash_messages(state: State<'_, AppState>, message_ids: Vec<String>, from: String) -> Result<usize, String> {
+    let (s, pw) = with_password(&state)?;
+    tauri::async_runtime::spawn_blocking(move || mail::trash_messages(&s, &pw, &message_ids, &from))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn restore_messages(state: State<'_, AppState>, message_ids: Vec<String>, to: String) -> Result<usize, String> {
+    let (s, pw) = with_password(&state)?;
+    tauri::async_runtime::spawn_blocking(move || mail::restore_messages(&s, &pw, &message_ids, &to))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn model_status(model: State<'_, Arc<model::ModelState>>) -> model::Status {
     model.status()
 }
@@ -194,6 +211,9 @@ pub fn run() {
             list_folders,
             fetch_folder,
             move_messages,
+            trash_messages,
+            restore_messages,
+            links::open_unsubscribe,
             model_status,
             model_download,
             model_generate,
