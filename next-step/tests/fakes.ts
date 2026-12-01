@@ -33,10 +33,11 @@ export const settings = (patch: Partial<AppSettings> = {}): AppSettings => ({
   ...patch,
 });
 
-export function fakePorts(batch: MailBatch, now = NOW): Ports & { files: Map<string, string>; note: { text: string | null }; opened: string[] } {
+export function fakePorts(batch: MailBatch, now = NOW): Ports & { files: Map<string, string>; note: { text: string | null }; opened: string[]; links: { opened: string[] } } {
   const files = new Map<string, string>();
   const note: { text: string | null } = { text: null };
   const opened: string[] = [];
+  const unsubscribes: string[] = [];
   let clock = now;
   return {
     files,
@@ -44,7 +45,8 @@ export function fakePorts(batch: MailBatch, now = NOW): Ports & { files: Map<str
     opened,
     flightDeck: { open: async (link) => void opened.push(link) },
     vault: { read: async () => note.text, write: async (t) => void (note.text = t) },
-    mail: { fetch: async () => batch, message: async () => null, folders: async () => ["INBOX", "Sent"], fetchFolder: async () => [], move: async () => 0 },
+    mail: { fetch: async () => batch, message: async () => null, folders: async () => ["INBOX", "Sent"], fetchFolder: async () => [], move: async () => 0, trash: async () => 0, restore: async () => 0 },
+    links: { opened: unsubscribes, openUnsubscribe: async (link) => void unsubscribes.push(link) },
     model: { status: async () => ({ state: "missing", sizeMb: 1100 }), download: async () => undefined, generate: async () => "" },
     claude: { ask: async () => Promise.reject(new Error("No Claude key")) },
     store: { read: async (n) => files.get(n) ?? null, write: async (n, t) => void files.set(n, t) },

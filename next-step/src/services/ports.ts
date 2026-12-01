@@ -10,7 +10,7 @@ export interface MailBatch {
   sent: RawMessage[];
 }
 
-/** Proton Mail Bridge over local IMAP. Reads only, apart from moving between folders. */
+/** Proton Mail Bridge over local IMAP. Reads only, apart from moving between folders and into the bin. */
 export interface Mail {
   /** Headers of every message from the last `days` days in the inbox and Sent. Never marks anything read. */
   fetch(days: number): Promise<MailBatch>;
@@ -20,8 +20,18 @@ export interface Mail {
   folders(): Promise<string[]>;
   /** Who-sent-what headers from one folder, to learn where things get filed. */
   fetchFolder(folder: string, days: number): Promise<RawMessage[]>;
-  /** The only write: moves emails by Message-ID. Resolves to how many moved. */
+  /** Moves emails by Message-ID between the inbox, Archive and your folders. Resolves to how many moved. */
   move(messageIds: string[], from: string, to: string): Promise<number>;
+  /** Delete: moves emails to Proton's bin (recoverable until Proton empties it). Resolves to how many moved. */
+  trash(messageIds: string[], from: string): Promise<number>;
+  /** Undo for Delete: moves emails back out of the bin to `to`. */
+  restore(messageIds: string[], to: string): Promise<number>;
+}
+
+/** Your own browser or mail app on this PC. */
+export interface Links {
+  /** Opens a newsletter's unsubscribe link (https or mailto). Next Step never fetches it itself. */
+  openUnsubscribe(link: string): Promise<void>;
 }
 
 export type ModelStatus =
@@ -77,6 +87,7 @@ export interface Ports {
   claude: Claude;
   vault: Vault;
   flightDeck: FlightDeck;
+  links: Links;
   store: Store;
   clock: Clock;
 }

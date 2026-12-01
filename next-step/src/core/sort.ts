@@ -6,12 +6,16 @@
  * them "trusted", and their mail moves by itself from then on, always with
  * Undo. Emails from real people you haven't answered are never sorted.
  */
-import type { Message } from "./headers";
+import type { Message, Unsubscribe } from "./headers";
 
 /** Accepts in a row before a sender's mail moves by itself. */
 export const TRUST_AFTER = 3;
 /** How long "Leave in inbox" hides a sender. */
 export const LEAVE_DAYS = 14;
+
+/** Proton Bridge's bin. Delete moves mail here; Proton empties it, never Next Step. */
+export const TRASH = "Trash";
+export const ARCHIVE = "Archive";
 
 export type Reason = "sender" | "domain" | "model" | "trusted";
 
@@ -32,6 +36,8 @@ export interface SortGroup {
   suggestion: Suggestion | null;
   /** Accepts in a row for the suggested folder, out of TRUST_AFTER. */
   streak: number;
+  /** From their newest email that has a List-Unsubscribe header. */
+  unsubscribe: Unsubscribe | null;
 }
 
 export interface Moved {
@@ -77,8 +83,8 @@ export function destinations(folders: string[]): string[] {
   return out.sort((a, b) => (a === "Archive" ? 1 : b === "Archive" ? -1 : label(a).localeCompare(label(b), "en-GB")));
 }
 
-/** "Folders/Receipts" → "Receipts". */
-export const label = (folder: string): string => (folder.startsWith("Folders/") ? folder.slice("Folders/".length) : folder);
+/** "Folders/Receipts" → "Receipts", "Trash" → "Bin". */
+export const label = (folder: string): string => (folder === TRASH ? "Bin" : folder.startsWith("Folders/") ? folder.slice("Folders/".length) : folder);
 
 export const domainOf = (address: string): string => address.slice(address.lastIndexOf("@") + 1).toLowerCase();
 
@@ -148,9 +154,10 @@ export function groupInbox(inbox: Message[], keep: Set<string>, me: string[], st
   for (const m of inbox) {
     const sender = m.from?.address.toLowerCase();
     if (!sender || mine.has(sender) || keep.has(m.messageId) || isLeft(state, sender, now)) continue;
-    const g = groups.get(sender) ?? { sender, name: m.from!.name || sender, messageIds: [], subjects: [], newest: m.date, suggestion: null, streak: 0 };
+    const g = groups.get(sender) ?? { sender, name: m.from!.name || sender, messageIds: [], subjects: [], newest: m.date, suggestion: null, streak: 0, unsubscribe: null };
     g.messageIds.push(m.messageId);
     if (g.subjects.length < 3 && m.subject && !g.subjects.includes(m.subject)) g.subjects.push(m.subject);
+    if (m.unsubscribe && (!g.unsubscribe || m.date >= g.newest)) g.unsubscribe = m.unsubscribe;
     if (m.date > g.newest) g.newest = m.date;
     groups.set(sender, g);
   }

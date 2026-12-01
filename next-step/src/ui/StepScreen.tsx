@@ -3,7 +3,7 @@ import type { StepSource } from "../core/steps";
 import type { Shell } from "../platform/desktop";
 import { railCode } from "../core/tasks";
 import type { ReadableEmail } from "../core/mime";
-import { readEmail } from "../services/email";
+import { readEmail, type Clear } from "../services/email";
 import { makeStep, type StepMode, type StepView } from "../services/steps";
 import { addTask, printNow, railIdOf, removeAddedTask } from "../services/tasks";
 
@@ -36,15 +36,23 @@ interface Props {
   onBack(): void;
   onDone(view: StepView): void;
   onUndoable(text: string, undo: () => Promise<void>): void;
+  /** Archive or Delete from the email view, once confirmed. Rejects with a message to show. */
+  onClear(how: Clear): Promise<void>;
 }
 
+/** Waiting for a yes in the email view. */
+type Asking = Clear | "unsubscribe" | null;
+
 /** One email you're avoiding, turned into one tiny step. */
-export function StepScreen({ shell, messageId, hasClaudeKey, onBack, onDone, onUndoable }: Props) {
+export function StepScreen({ shell, messageId, hasClaudeKey, onBack, onDone, onUndoable, onClear }: Props) {
   const [view, setView] = useState<StepView | null>(null);
   const [busy, setBusy] = useState<StepMode | null>("first");
   const [error, setError] = useState<string | null>(null);
   const [print, setPrint] = useState<Print>({ state: "idle" });
   const [reading, setReading] = useState<Reading>({ state: "closed" });
+  const [asking, setAsking] = useState<Asking>(null);
+  const [acting, setActing] = useState(false);
+  const [unsubbed, setUnsubbed] = useState(false);
   const watching = useRef<number | null>(null);
 
   /** Fetches the email from Bridge every time it's opened, so nothing is kept between looks. */
@@ -55,6 +63,27 @@ export function StepScreen({ shell, messageId, hasClaudeKey, onBack, onDone, onU
       setReading(email ? { state: "open", email } : { state: "gone" });
     } catch (e) {
       setReading({ state: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  /** Archive, Delete or Unsubscribe, after the confirm line. */
+  const confirmed = async (what: Exclude<Asking, null>, email: ReadableEmail) => {
+    setAsking(null);
+    setActing(true);
+    setError(null);
+    try {
+      if (what === "unsubscribe") {
+        const u = email.unsubscribe;
+        if (u) await shell.ports.links.openUnsubscribe((u.web ?? u.mail)!);
+        setUnsubbed(true);
+      } else {
+        stopWatching();
+        await onClear(what);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActing(false);
     }
   };
 
@@ -163,7 +192,7 @@ export function StepScreen({ shell, messageId, hasClaudeKey, onBack, onDone, onU
           <section className="email-view" aria-label="The original email, read-only" aria-busy={reading.state === "loading"}>
             <div className="email-head">
               <span className="label">The email</span>
-              <button className="link back" onClick={() => setReading({ state: "closed" })}>Hide</button>
+              <button className="link back" onClick={() => (setReading({ state: "closed" }), setAsking(null))}>Hide</button>
             </div>
             {reading.state === "loading" && <p className="email-body">Fetching it from Bridge…</p>}
             {reading.state === "gone" && <p className="email-body">It's not in your inbox any more.</p>}
@@ -177,9 +206,37 @@ export function StepScreen({ shell, messageId, hasClaudeKey, onBack, onDone, onU
                 </div>
                 <div className="email-body">{reading.email.body || "This email has no text to show."}</div>
                 {reading.email.cut && <span className="help">That's the start of a long email. Open Proton for the rest.</span>}
+                {asking ? (
+                  <div className="confirm" role="group" aria-label="Are you sure?">
+                    <span>
+                      {asking === "archive"
+                        ? `Archive this email from ${reading.email.fromName}? It leaves your inbox and this step is marked done.`
+                        : asking === "bin"
+                          ? `Delete this email from ${reading.email.fromName}? It goes to Proton's bin, so Undo can still bring it back. This step is marked done.`
+                          : reading.email.unsubscribe?.web
+                            ? `Open ${reading.email.fromName}'s unsubscribe page in your browser? You finish it there.`
+                            : `Open an unsubscribe email to ${reading.email.fromName} in your mail app? Nothing sends until you press Send there.`}
+                    </span>
+                    <div className="row gap">
+                      <button className={`btn${asking === "bin" ? " danger" : " primary"}`} autoFocus disabled={acting} onClick={() => void confirmed(asking, reading.email)}>
+                        {asking === "archive" ? "Archive" : asking === "bin" ? "Delete" : "Open it"}
+                      </button>
+                      <button className="btn" onClick={() => setAsking(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="row more-actions">
+                    <button className="link" disabled={acting} onClick={() => setAsking("archive")}>Archive</button>
+                    <button className="link" disabled={acting} onClick={() => setAsking("bin")}>Delete</button>
+                    {reading.email.unsubscribe && (
+                      <button className="link" disabled={acting} onClick={() => setAsking("unsubscribe")}>Unsubscribe</button>
+                    )}
+                  </div>
+                )}
+                {unsubbed && <span className="help" role="status">Opened. Finish unsubscribing there, then archive or delete this one.</span>}
               </>
             )}
-            <span className="help email-note">Read-only. Stays unread in Proton, and isn't saved anywhere.</span>
+            <span className="help email-note">Stays unread in Proton, and isn't saved anywhere. Archive and Delete always have an Undo.</span>
           </section>
         )}
         <article className="card first step-card" aria-busy={busy !== null}>
