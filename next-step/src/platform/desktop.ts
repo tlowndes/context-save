@@ -49,7 +49,10 @@ export function desktopShell(): Shell {
       folders: () => invoke<string[]>("list_folders"),
       fetchFolder: (folder, days) => invoke<RawMessage[]>("fetch_folder", { folder, days }),
       move: (messageIds, from, to) => invoke<number>("move_messages", { messageIds, from, to }),
+      trash: (messageIds, from) => invoke<number>("trash_messages", { messageIds, from }),
+      restore: (messageIds, to) => invoke<number>("restore_messages", { messageIds, to }),
     },
+    links: { openUnsubscribe: (link) => invoke("open_unsubscribe", { link }) },
     model: {
       status: () => invoke<ModelStatus>("model_status"),
       download: () => invoke("model_download"),

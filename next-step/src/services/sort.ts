@@ -6,6 +6,8 @@ import { parseMessage, type Message } from "../core/headers";
 import { isActive } from "../core/marks";
 import { chatPrompt } from "../core/steps";
 import {
+  ARCHIVE,
+  TRASH,
   buildHistory,
   destinations,
   label,
@@ -133,9 +135,47 @@ export async function moveGroup(ports: Ports, g: SortGroup, folder: string): Pro
   return moved;
 }
 
+/** Records a move that isn't a filing choice (Archive, Delete), so it shows under "Moved today" with Undo but builds no trust. */
+async function recordPlain(ports: Ports, g: SortGroup, to: string): Promise<Moved> {
+  const moved: Moved = { messageIds: g.messageIds, sender: g.sender, name: g.name, from: INBOX, to, at: ports.clock.now().toISOString(), auto: false };
+  const state = await loadSort(ports);
+  await saveSort(ports, { ...state, moved: [moved, ...state.moved] });
+  return moved;
+}
+
+/** Archive: takes a sender's mail out of the inbox into Archive. Doesn't count towards trusting them. */
+export async function archiveGroup(ports: Ports, g: SortGroup): Promise<Moved> {
+  const n = await ports.mail.move(g.messageIds, INBOX, ARCHIVE);
+  if (n === 0) throw new Error("Nothing archived. It may have been moved already.");
+  return recordPlain(ports, g, ARCHIVE);
+}
+
+/** Delete: moves a sender's inbox mail to Proton's bin, where it can still be got back. */
+export async function binGroup(ports: Ports, g: SortGroup): Promise<Moved> {
+  const n = await ports.mail.trash(g.messageIds, INBOX);
+  if (n === 0) throw new Error("Nothing deleted. It may have been moved already.");
+  return recordPlain(ports, g, TRASH);
+}
+
+/**
+ * Unsubscribe: opens the sender's own unsubscribe link in your browser (or
+ * mail app), where you finish it. Returns which kind was opened.
+ */
+export async function unsubscribeGroup(ports: Ports, g: SortGroup): Promise<"web" | "mail"> {
+  const u = g.unsubscribe;
+  if (!u) throw new Error(`${g.name} doesn't give an unsubscribe link.`);
+  if (u.web) {
+    await ports.links.openUnsubscribe(u.web);
+    return "web";
+  }
+  await ports.links.openUnsubscribe(u.mail!);
+  return "mail";
+}
+
 /** Puts them back in the inbox. The sender stops being trusted. */
 export async function undoMove(ports: Ports, m: Moved): Promise<void> {
-  await ports.mail.move(m.messageIds, m.to, m.from);
+  if (m.to === TRASH) await ports.mail.restore(m.messageIds, m.from);
+  else await ports.mail.move(m.messageIds, m.to, m.from);
   const state = recordUndo(await loadSort(ports), m.sender);
   await saveSort(ports, { ...state, moved: state.moved.filter((x) => !(x.at === m.at && x.sender === m.sender)) });
 }
