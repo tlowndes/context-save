@@ -54,7 +54,7 @@ export interface Moved {
 
 /** Kept in sorting.json on this PC. */
 export interface SortState {
-  senders: Record<string, { folder: string; streak: number }>;
+  senders: Record<string, { folder: string; streak: number; name?: string }>;
   /** Sender → when to show them again. */
   left: Record<string, string>;
   /** What the built-in model said for senders with no history (null: no idea). */
@@ -248,10 +248,36 @@ export const isTrusted = (state: SortState, sender: string): string | null => {
 };
 
 /** You moved a sender's mail to `folder`: same folder as last time builds trust, a new one starts again. */
-export function recordAccept(state: SortState, sender: string, folder: string): SortState {
+export function recordAccept(state: SortState, sender: string, folder: string, name?: string): SortState {
   const prev = state.senders[sender];
   const streak = prev && prev.folder === folder ? prev.streak + 1 : 1;
-  return { ...state, senders: { ...state.senders, [sender]: { folder, streak } } };
+  return { ...state, senders: { ...state.senders, [sender]: { folder, streak, ...(name ? { name } : prev?.name ? { name: prev.name } : {}) } } };
+}
+
+/** "Always move": trusted straight away, without the 3 in a row. */
+export function recordAlways(state: SortState, sender: string, folder: string, name?: string): SortState {
+  return { ...state, senders: { ...state.senders, [sender]: { folder, streak: TRUST_AFTER, ...(name ? { name } : {}) } } };
+}
+
+/** Stops a sender moving by itself. Their next move starts from scratch. */
+export function recordForget(state: SortState, sender: string): SortState {
+  const senders = { ...state.senders };
+  delete senders[sender];
+  return { ...state, senders };
+}
+
+export interface Rule {
+  sender: string;
+  name: string;
+  folder: string;
+}
+
+/** Every sender whose mail moves by itself, A to Z. */
+export function rules(state: SortState): Rule[] {
+  return Object.entries(state.senders)
+    .filter(([, t]) => t.streak >= TRUST_AFTER)
+    .map(([sender, t]) => ({ sender, name: t.name || sender, folder: t.folder }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
 }
 
 /** Undo of a move: that sender isn't trusted any more. */

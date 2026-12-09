@@ -18,6 +18,10 @@ import {
   parseFolder,
   parseState,
   recordAccept,
+  recordAlways,
+  recordForget,
+  rules,
+  type Rule,
   recordLeave,
   recordUndo,
   tidy,
@@ -44,6 +48,8 @@ export interface SortView {
   autoMoved: number;
   /** Inbox conversations left out: ones you said you're avoiding, or from someone on Never show. */
   kept: number;
+  /** Senders whose mail moves by itself, and where to. */
+  rules: Rule[];
 }
 
 export async function loadSort(ports: Ports): Promise<SortState> {
@@ -78,7 +84,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
   let state = tidy(await loadSort(ports), now);
   const never = new Set(splitList(settings.skipFolders));
   const folders = destinations(await ports.mail.folders()).filter((f) => !never.has(f.toLowerCase()) && !never.has(label(f).toLowerCase()));
-  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0, kept: 0 };
+  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0, kept: 0, rules: rules(state) };
 
   const batch = await ports.mail.fetch(31);
   const inbox = batch.inbox.map((r) => parseMessage(r, "inbox"));
@@ -108,7 +114,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
     groups = groups.filter((g) => !movedSenders.has(g.sender));
   }
   await saveSort(ports, state);
-  return { folders, groups, moved: state.moved, autoMoved, kept };
+  return { folders, groups, moved: state.moved, autoMoved, kept, rules: rules(state) };
 }
 
 /**
@@ -139,9 +145,29 @@ export async function moveGroup(ports: Ports, g: SortGroup, folder: string): Pro
   const n = await ports.mail.move(g.messageIds, INBOX, folder);
   if (n === 0) throw new Error("Nothing moved. It may have been moved already.");
   const moved: Moved = { messageIds: g.messageIds, sender: g.sender, name: g.name, from: INBOX, to: folder, at: ports.clock.now().toISOString(), auto: false };
-  const state = recordAccept(await loadSort(ports), g.sender, folder);
+  const state = recordAccept(await loadSort(ports), g.sender, folder, g.name);
   await saveSort(ports, { ...state, moved: [moved, ...state.moved] });
   return moved;
+}
+
+/**
+ * "Always move": moves this sender's mail now and makes a rule, so from now
+ * on it moves by itself (except anything waiting on a reply from you).
+ */
+export async function alwaysMove(ports: Ports, g: SortGroup, folder: string): Promise<Moved> {
+  const moved = await moveGroup(ports, g, folder);
+  await saveSort(ports, recordAlways(await loadSort(ports), g.sender, folder, g.name));
+  return moved;
+}
+
+/** Takes away a sender's rule. Mail already moved stays where it is. */
+export async function forgetRule(ports: Ports, sender: string): Promise<void> {
+  await saveSort(ports, recordForget(await loadSort(ports), sender));
+}
+
+/** Puts a rule back, for Undo. */
+export async function restoreRule(ports: Ports, r: Rule): Promise<void> {
+  await saveSort(ports, recordAlways(await loadSort(ports), r.sender, r.folder, r.name));
 }
 
 /** Records a move that isn't a filing choice (Archive, Delete), so it shows under "Moved today" with Undo but builds no trust. */

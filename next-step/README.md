@@ -76,7 +76,7 @@ The **Sort** tab groups the rest of your inbox by sender and suggests a folder f
 2. Where you've already filed their mail (last 180 days of each folder), or, failing that, other mail from their company. Shared domains like gmail.com don't count.
 3. The built-in model's guess from your folder names, if it's downloaded. Asked once per sender and remembered.
 
-Tap **Move**, pick another folder, or **Leave** (hides that sender for a fortnight). Moving a sender to the same folder **3 times in a row** makes them trusted, and their mail then moves by itself on each check (Settings → switch it off). Everything moved today is listed with Undo, and an Undo stops that sender being trusted.
+Tap **Move**, pick another folder, or **Leave** (hides that sender for a fortnight). Moving a sender to the same folder **3 times in a row** makes them trusted, and their mail then moves by itself on each check (Settings → switch it off). **Always** skips the wait: it moves them now and makes the rule straight away. Every rule is listed under "Moves by itself", each with **Stop**. Everything moved today is listed with Undo, and an Undo stops that sender being trusted.
 
 Each sender also has **Archive**, **Delete** and, for newsletters, **Unsubscribe**. Each asks first.
 

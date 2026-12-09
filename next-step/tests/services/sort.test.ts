@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawMessage } from "../../src/core/headers";
 import type { Ports } from "../../src/services/ports";
-import { archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unsubscribeGroup } from "../../src/services/sort";
+import { alwaysMove, forgetRule, archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unsubscribeGroup } from "../../src/services/sort";
 import { daysAgo, fakePorts, fromSam, ME, raw, settings } from "../fakes";
 
 const news = (n: number, days = 1) =>
@@ -219,5 +219,38 @@ describe("guessFolders", () => {
     v = await guessFolders(ports, await checkSort(ports, settings()));
     expect(v.groups[0].suggestion?.reason).toBe("model");
     expect(calls.filter((c) => c === "model")).toHaveLength(1);
+  });
+});
+
+describe("rules", () => {
+  it("Always moves now, lists the rule, moves the next one by itself, and Stop takes it away", async () => {
+    const { ports, boxes } = setup([news(1)]);
+    let v = await checkSort(ports, settings());
+    expect(v.rules).toEqual([]);
+    await alwaysMove(ports, v.groups[0], "Folders/Newsletters");
+    expect(boxes["Folders/Newsletters"]).toHaveLength(1);
+
+    boxes.INBOX.push(news(2));
+    v = await checkSort(ports, settings());
+    expect(v.autoMoved).toBe(1);
+    expect(v.rules).toEqual([{ sender: "hello@designweekly.com", name: "Design Weekly", folder: "Folders/Newsletters" }]);
+
+    await forgetRule(ports, "hello@designweekly.com");
+    boxes.INBOX.push(news(3));
+    v = await checkSort(ports, settings());
+    expect(v.autoMoved).toBe(0);
+    expect(v.rules).toEqual([]);
+    expect(v.groups).toHaveLength(1);
+  });
+
+  it("lists senders trusted the slow way too", async () => {
+    const { ports, boxes } = setup([news(1)]);
+    for (const n of [2, 3, 4]) {
+      const v = await checkSort(ports, settings());
+      await moveGroup(ports, v.groups[0], "Folders/Newsletters");
+      boxes.INBOX.push(news(n));
+    }
+    const v = await checkSort(ports, settings());
+    expect(v.rules.map((r) => r.folder)).toEqual(["Folders/Newsletters"]);
   });
 });

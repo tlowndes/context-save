@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { label, TRUST_AFTER, type Moved, type SortGroup, type Suggestion } from "../core/sort";
+import { label, TRUST_AFTER, type Moved, type Rule, type SortGroup, type Suggestion } from "../core/sort";
 import type { Shell } from "../platform/desktop";
-import { archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unleaveSender, unsubscribeGroup, type SortView } from "../services/sort";
+import { alwaysMove, archiveGroup, binGroup, checkSort, forgetRule, restoreRule, guessFolders, leaveSender, moveGroup, undoMove, unleaveSender, unsubscribeGroup, type SortView } from "../services/sort";
 
 type Status = { kind: "loading" } | { kind: "ready"; view: SortView } | { kind: "error"; message: string };
 
@@ -94,6 +94,28 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
     }
   };
 
+  const always = async (g: SortGroup, folder: string) => {
+    setBusy(g.sender);
+    try {
+      const m = await alwaysMove(shell.ports, g, folder);
+      onUndoable(`${g.name} now always moves to ${label(folder)}.`, async () => {
+        await undoMove(shell.ports, m);
+        await forgetRule(shell.ports, g.sender);
+      });
+      await refresh();
+    } catch (e) {
+      setStatus({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stop = async (r: Rule) => {
+    await forgetRule(shell.ports, r.sender);
+    onUndoable(`${r.name} won't move by itself any more.`, () => restoreRule(shell.ports, r));
+    await refresh();
+  };
+
   /** Runs an action once it's been confirmed. Archive and Delete get an Undo; Unsubscribe happens in your browser. */
   const confirmed = async (g: SortGroup, what: Act) => {
     setConfirm(null);
@@ -168,6 +190,11 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
                 <button className={`btn${i === 0 ? " primary" : ""}`} disabled={!chosen || busy !== null} onClick={() => void move(g, chosen)}>
                   Move
                 </button>
+                {g.suggestion?.reason !== "trusted" && (
+                  <button className="btn" title="Move now, and from now on move their mail by itself" disabled={!chosen || busy !== null} onClick={() => void always(g, chosen)}>
+                    Always
+                  </button>
+                )}
                 <button className="btn" disabled={busy !== null} onClick={() => void leave(g)}>Leave</button>
               </div>
               {confirm?.sender === g.sender ? (
@@ -198,6 +225,22 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
           );
         })}
       {view && view.groups.length > MAX && <div className="meta more">+{view.groups.length - MAX} more senders after these</div>}
+
+      {view && view.rules.length > 0 && (
+        <section className="avoiding tear">
+          <span className="meta">Moves by itself</span>
+          <ul className="moved">
+            {view.rules.map((r) => (
+              <li key={r.sender}>
+                <span>
+                  <span className="who" title={r.sender}>{r.name}</span> <span className="muted">→ {label(r.folder)}</span>
+                </span>
+                <button className="link" onClick={() => void stop(r)}>Stop</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {view && view.moved.length > 0 && (
         <section className="avoiding tear">
