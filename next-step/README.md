@@ -86,7 +86,7 @@ Each sender also has **Archive**, **Delete** and, for newsletters, **Unsubscribe
 
 Archive and Delete show under "Moved today" with Undo.
 
-Sort only files between the inbox, **Archive** and your own **Folders/…** (never Spam or labels); Delete is the only move into the bin. Never sorted, by hand or by itself: emails from real people you haven't answered, emails you said you're avoiding, and anyone on "Never show". Choices live in `sorting.json` beside `marks.json`.
+Sort only files between the inbox, **Archive** and your own **Folders/…** (never Spam or labels); Delete is the only move into the bin. Emails from real people you haven't answered show in Sort marked "Waiting on a reply from you" and only move when you tap Move, never by themselves. Never in Sort at all: emails you said you're avoiding, and anyone on "Never show". A whole conversation always moves together, so no half-moved thread is left in Proton's inbox. Choices live in `sorting.json` beside `marks.json`.
 
 ## Privacy
 

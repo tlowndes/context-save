@@ -42,10 +42,8 @@ export interface SortView {
   moved: Moved[];
   /** Moved by themselves on this check. */
   autoMoved: number;
-  /** Inbox conversations left alone: someone's waiting on a reply, you're avoiding it, or they're on Never show. */
+  /** Inbox conversations left out: ones you said you're avoiding, or from someone on Never show. */
   kept: number;
-  /** Settings' "Waiting at least (days)", for explaining where kept mail shows up. */
-  waitDays: number;
 }
 
 export async function loadSort(ports: Ports): Promise<SortState> {
@@ -57,19 +55,22 @@ async function saveSort(ports: Ports, state: SortState): Promise<void> {
 }
 
 /**
- * Never sorted, by hand or by itself: emails from real people you haven't
- * answered, emails you said you're avoiding, and anyone on "Never show".
+ * `hidden`: never in Sort at all (emails you said you're avoiding, and anyone
+ * on "Never show"). `waiting`: real people you haven't answered. They're
+ * shown, marked, and only move when you tap Move.
  */
-function protectedIds(inbox: Message[], sent: Message[], settings: AppSettings, marks: Awaited<ReturnType<typeof loadMarks>>, now: Date): Set<string> {
+function protectedIds(inbox: Message[], sent: Message[], settings: AppSettings, marks: Awaited<ReturnType<typeof loadMarks>>, now: Date): { hidden: Set<string>; waiting: Set<string> } {
   const skip = splitList(settings.skip);
-  const keep = new Set<string>();
+  const hidden = new Set<string>();
+  const waiting = new Set<string>();
   for (const m of inbox) {
     const a = m.from?.address ?? "";
     const realPerson = !m.bulk && !isMachine(a);
     const skipped = skip.some((s) => a === s || a.endsWith(s.startsWith("@") ? s : `@${s}`));
-    if ((realPerson && !answered(m, sent)) || isActive(marks, m.messageId, now) || skipped) keep.add(m.messageId);
+    if (isActive(marks, m.messageId, now) || skipped) hidden.add(m.messageId);
+    else if (realPerson && !answered(m, sent)) waiting.add(m.messageId);
   }
-  return keep;
+  return { hidden, waiting };
 }
 
 export async function checkSort(ports: Ports, settings: AppSettings): Promise<SortView> {
@@ -77,7 +78,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
   let state = tidy(await loadSort(ports), now);
   const never = new Set(splitList(settings.skipFolders));
   const folders = destinations(await ports.mail.folders()).filter((f) => !never.has(f.toLowerCase()) && !never.has(label(f).toLowerCase()));
-  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0, kept: 0, waitDays: settings.minDays || 3 };
+  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0, kept: 0 };
 
   const batch = await ports.mail.fetch(31);
   const inbox = batch.inbox.map((r) => parseMessage(r, "inbox"));
@@ -85,17 +86,19 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
   const byFolder: Record<string, Message[]> = {};
   for (const f of folders) byFolder[f] = (await ports.mail.fetchFolder(f, HISTORY_DAYS).catch(() => [])).map((r) => parseMessage(r, "inbox"));
 
+  const { hidden, waiting } = protectedIds(inbox, sent, settings, await loadMarks(ports), now);
   // Whole conversations, so a half-moved thread doesn't linger in Proton's inbox.
-  const { keep, conversations: kept } = keepConversations(inbox, protectedIds(inbox, sent, settings, await loadMarks(ports), now));
+  const { keep, conversations: kept } = keepConversations(inbox, hidden);
   const me = [settings.bridgeUser, ...splitList(settings.aliases)];
-  let groups = groupInbox(inbox, keep, me, state, buildHistory(byFolder), folders, now);
+  let groups = groupInbox(inbox, keep, me, state, buildHistory(byFolder), folders, now, waiting);
 
   let autoMoved = 0;
   const movedSenders = new Set<string>();
   if (settings.autoSort) {
     for (const g of groups) {
       const to = isTrusted(state, g.sender);
-      if (!to || !folders.includes(to)) continue;
+      // Someone waiting on a reply from you only moves when you say so.
+      if (g.waiting || !to || !folders.includes(to)) continue;
       const n = await ports.mail.move(g.messageIds, INBOX, to).catch(() => 0);
       if (n === 0) continue;
       autoMoved += n;
@@ -105,7 +108,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
     groups = groups.filter((g) => !movedSenders.has(g.sender));
   }
   await saveSort(ports, state);
-  return { folders, groups, moved: state.moved, autoMoved, kept, waitDays: settings.minDays || 3 };
+  return { folders, groups, moved: state.moved, autoMoved, kept };
 }
 
 /**

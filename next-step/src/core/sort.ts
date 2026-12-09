@@ -4,7 +4,7 @@
  * Suggestions come from where you've already filed mail from the same sender
  * (or domain). Accepting the same folder for a sender 3 times in a row makes
  * them "trusted", and their mail moves by itself from then on, always with
- * Undo. Emails from real people you haven't answered are never sorted.
+ * Undo. Emails from real people you haven't answered are shown, marked, and only move when you tap Move.
  */
 import type { Message, Unsubscribe } from "./headers";
 
@@ -38,6 +38,8 @@ export interface SortGroup {
   streak: number;
   /** From their newest email that has a List-Unsubscribe header. */
   unsubscribe: Unsubscribe | null;
+  /** Someone here is waiting on a reply from you: shown, but only moves when you tap it. */
+  waiting: boolean;
 }
 
 export interface Moved {
@@ -182,21 +184,48 @@ export function isLeft(state: SortState, sender: string, now: Date): boolean {
 }
 
 /**
- * Groups inbox mail by sender, leaving out anything in `keep` (people
- * waiting on you, emails you said you're avoiding) and senders you left.
+ * Groups inbox mail by sender, leaving out anything in `keep` (emails you
+ * said you're avoiding, Never show senders) and senders you left.
+ *
+ * Whole conversations go together, under whoever wrote the newest message
+ * in it, so a move never leaves half a thread behind in Proton's inbox.
+ * A group with anything in `waiting` (someone you haven't replied to) is
+ * marked, and never moves by itself.
  */
-export function groupInbox(inbox: Message[], keep: Set<string>, me: string[], state: SortState, history: History, folders: string[], now: Date): SortGroup[] {
+export function groupInbox(
+  inbox: Message[],
+  keep: Set<string>,
+  me: string[],
+  state: SortState,
+  history: History,
+  folders: string[],
+  now: Date,
+  waiting: Set<string> = new Set(),
+): SortGroup[] {
   const mine = new Set(me.map((m) => m.toLowerCase()));
   const allowed = new Set(folders);
-  const groups = new Map<string, SortGroup>();
+  const key = conversations(inbox);
+  const threads = new Map<string, Message[]>();
   for (const m of inbox) {
-    const sender = m.from?.address.toLowerCase();
-    if (!sender || mine.has(sender) || keep.has(m.messageId) || isLeft(state, sender, now)) continue;
-    const g = groups.get(sender) ?? { sender, name: m.from!.name || sender, messageIds: [], subjects: [], newest: m.date, suggestion: null, streak: 0, unsubscribe: null };
-    g.messageIds.push(m.messageId);
-    if (g.subjects.length < 3 && m.subject && !g.subjects.includes(m.subject)) g.subjects.push(m.subject);
-    if (m.unsubscribe && (!g.unsubscribe || m.date >= g.newest)) g.unsubscribe = m.unsubscribe;
-    if (m.date > g.newest) g.newest = m.date;
+    const k = key.get(m.messageId)!;
+    threads.set(k, [...(threads.get(k) ?? []), m]);
+  }
+  const groups = new Map<string, SortGroup>();
+  for (const msgs of threads.values()) {
+    if (msgs.some((m) => keep.has(m.messageId))) continue;
+    const theirs = msgs.filter((m) => m.from && !mine.has(m.from.address.toLowerCase()));
+    const owner = theirs.reduce<Message | null>((a, m) => (!a || m.date > a.date ? m : a), null);
+    const sender = owner?.from?.address.toLowerCase();
+    if (!owner || !sender || isLeft(state, sender, now)) continue;
+    const g = groups.get(sender) ?? { sender, name: owner.from!.name || sender, messageIds: [], subjects: [], newest: owner.date, suggestion: null, streak: 0, unsubscribe: null, waiting: false };
+    for (const m of [...msgs].sort((a, b) => b.date.getTime() - a.date.getTime())) {
+      g.messageIds.push(m.messageId);
+      if (waiting.has(m.messageId)) g.waiting = true;
+      if (m.from?.address.toLowerCase() !== sender) continue;
+      if (g.subjects.length < 3 && m.subject && !g.subjects.includes(m.subject)) g.subjects.push(m.subject);
+      if (m.unsubscribe && (!g.unsubscribe || m.date >= g.newest)) g.unsubscribe = m.unsubscribe;
+      if (m.date > g.newest) g.newest = m.date;
+    }
     groups.set(sender, g);
   }
   for (const g of groups.values()) {
