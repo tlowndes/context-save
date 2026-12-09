@@ -14,6 +14,7 @@ import {
   folderPrompt,
   groupInbox,
   isTrusted,
+  keepConversations,
   parseFolder,
   parseState,
   recordAccept,
@@ -41,6 +42,10 @@ export interface SortView {
   moved: Moved[];
   /** Moved by themselves on this check. */
   autoMoved: number;
+  /** Inbox conversations left alone: someone's waiting on a reply, you're avoiding it, or they're on Never show. */
+  kept: number;
+  /** Settings' "Waiting at least (days)", for explaining where kept mail shows up. */
+  waitDays: number;
 }
 
 export async function loadSort(ports: Ports): Promise<SortState> {
@@ -72,7 +77,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
   let state = tidy(await loadSort(ports), now);
   const never = new Set(splitList(settings.skipFolders));
   const folders = destinations(await ports.mail.folders()).filter((f) => !never.has(f.toLowerCase()) && !never.has(label(f).toLowerCase()));
-  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0 };
+  if (folders.length === 0) return { folders, groups: [], moved: state.moved, autoMoved: 0, kept: 0, waitDays: settings.minDays || 3 };
 
   const batch = await ports.mail.fetch(31);
   const inbox = batch.inbox.map((r) => parseMessage(r, "inbox"));
@@ -80,7 +85,8 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
   const byFolder: Record<string, Message[]> = {};
   for (const f of folders) byFolder[f] = (await ports.mail.fetchFolder(f, HISTORY_DAYS).catch(() => [])).map((r) => parseMessage(r, "inbox"));
 
-  const keep = protectedIds(inbox, sent, settings, await loadMarks(ports), now);
+  // Whole conversations, so a half-moved thread doesn't linger in Proton's inbox.
+  const { keep, conversations: kept } = keepConversations(inbox, protectedIds(inbox, sent, settings, await loadMarks(ports), now));
   const me = [settings.bridgeUser, ...splitList(settings.aliases)];
   let groups = groupInbox(inbox, keep, me, state, buildHistory(byFolder), folders, now);
 
@@ -99,7 +105,7 @@ export async function checkSort(ports: Ports, settings: AppSettings): Promise<So
     groups = groups.filter((g) => !movedSenders.has(g.sender));
   }
   await saveSort(ports, state);
-  return { folders, groups, moved: state.moved, autoMoved };
+  return { folders, groups, moved: state.moved, autoMoved, kept, waitDays: settings.minDays || 3 };
 }
 
 /**

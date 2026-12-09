@@ -138,6 +138,44 @@ const SHARED_DOMAINS = new Set([
   "icloud.com", "me.com", "proton.me", "protonmail.com", "pm.me", "aol.com", "btinternet.com", "sky.com",
 ]);
 
+/**
+ * One key per conversation, matching how Proton groups mail: messages that
+ * share a Message-ID, In-Reply-To or References line are the same thread.
+ */
+export function conversations(msgs: Message[]): Map<string, string> {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(x, r);
+    return r;
+  };
+  const join = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  for (const m of msgs) {
+    find(m.messageId);
+    for (const r of [...m.references, ...(m.inReplyTo ? [m.inReplyTo] : [])]) join(m.messageId, r);
+  }
+  return new Map(msgs.map((m) => [m.messageId, find(m.messageId)]));
+}
+
+/**
+ * Widens `keep` to whole conversations. Proton shows a conversation in the
+ * inbox while any one of its messages is there, so moving the older half of
+ * a thread and leaving someone's unanswered reply behind changes nothing you
+ * can see. If one message stays put, they all do.
+ */
+export function keepConversations(inbox: Message[], keep: Set<string>): { keep: Set<string>; conversations: number } {
+  const key = conversations(inbox);
+  const held = new Set([...keep].map((id) => key.get(id) ?? id));
+  const out = new Set(keep);
+  for (const m of inbox) if (held.has(key.get(m.messageId)!)) out.add(m.messageId);
+  return { keep: out, conversations: [...held].filter((k) => inbox.some((m) => key.get(m.messageId) === k)).length };
+}
+
 export function isLeft(state: SortState, sender: string, now: Date): boolean {
   const until = state.left[sender];
   return !!until && new Date(until).getTime() > now.getTime();

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { parseMessage } from "../../src/core/headers";
 import {
   buildHistory,
+  conversations,
+  keepConversations,
   destinations,
   emptyState,
   groupInbox,
@@ -111,5 +113,20 @@ describe("isMachine", () => {
   it("knows order, receipt and statement senders aren't people", () => {
     for (const a of ["auto-confirm@amazon.co.uk", "orders@shop.com", "statements@bank.co.uk", "updates@figma.com"]) expect(isMachine(a), a).toBe(true);
     for (const a of ["sam@example.com", "jobs@studionorth.co"]) expect(isMachine(a), a).toBe(false);
+  });
+});
+
+describe("conversations", () => {
+  const m = (id: string, refs: string[] = []) => parseMessage(raw({ From: "a@b.com", To: ME, "Message-ID": id, ...(refs.length ? { References: refs.join(" "), "In-Reply-To": refs[refs.length - 1] } : {}) }, daysAgo(1)), "inbox");
+  it("joins replies to the message they answer, even through one you sent", () => {
+    const k = conversations([m("<a>"), m("<c>", ["<a>", "<b>"]), m("<z>")]);
+    expect(k.get("<a>")).toBe(k.get("<c>"));
+    expect(k.get("<z>")).not.toBe(k.get("<a>"));
+  });
+  it("keeps the whole conversation when one message is kept", () => {
+    const inbox = [m("<a>"), m("<c>", ["<a>", "<b>"]), m("<z>")];
+    const out = keepConversations(inbox, new Set(["<c>"]));
+    expect([...out.keep].sort()).toEqual(["<a>", "<c>"]);
+    expect(out.conversations).toBe(1);
   });
 });

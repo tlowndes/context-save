@@ -9,7 +9,7 @@ const news = (n: number, days = 1) =>
 const figma = () => raw({ From: "Figma <updates@figma.com>", To: ME, Subject: "Config", "Message-ID": "<fig@x>" }, daysAgo(1));
 
 /** Fake Bridge with real folders that moves actually change. */
-function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, opts: { generate?: string } = {}) {
+function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, opts: { generate?: string; sent?: RawMessage[] } = {}) {
   const boxes: Record<string, RawMessage[]> = { INBOX: inbox, "Folders/Newsletters": [], Archive: [], ...filed };
   const idOf = (r: RawMessage) => /Message-ID: (.*)/.exec(r.headers)?.[1]?.trim() ?? "";
   const ports = fakePorts({ inbox: [], sent: [] });
@@ -24,7 +24,7 @@ function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, op
     return n;
   };
   ports.mail = {
-    fetch: async () => ({ inbox: [...boxes.INBOX], sent: [] }),
+    fetch: async () => ({ inbox: [...boxes.INBOX], sent: opts.sent ?? [] }),
     message: async () => null,
     folders: async () => ["INBOX", "Sent", "Trash", ...Object.keys(boxes).filter((b) => b !== "INBOX"), "Labels/Work"],
     fetchFolder: async (f) => [...(boxes[f] ?? [])],
@@ -56,6 +56,29 @@ describe("checkSort", () => {
     const { ports } = setup([news(3)]);
     ports.mail.folders = async () => ["INBOX", "Sent"];
     expect((await checkSort(ports, settings())).groups).toEqual([]);
+  });
+
+  it("keeps a whole conversation when one message in it is waiting on you", async () => {
+    // Amy wrote, you replied, then she wrote again. Moving only her first email
+    // would leave the conversation in Proton's inbox, so none of it is offered.
+    const amy = (n: number, days: number, extra: Record<string, string> = {}) =>
+      raw({ From: "Amy <amy@gist.co.uk>", To: ME, Subject: "Re: Content Creator", "Message-ID": `<amy${n}@x>`, ...extra }, daysAgo(days));
+    const first = amy(1, 3);
+    const reply = raw({ From: ME, To: "amy@gist.co.uk", Subject: "Re: Content Creator", "Message-ID": "<me1@x>", "In-Reply-To": "<amy1@x>", References: "<amy1@x>" }, daysAgo(2));
+    const again = amy(2, 1, { "In-Reply-To": "<me1@x>", References: "<amy1@x> <me1@x>" });
+    const { ports } = setup([first, again, news(3)], {}, { sent: [reply] });
+    const v = await checkSort(ports, settings());
+    expect(v.groups.map((g) => g.sender)).toEqual(["hello@designweekly.com"]);
+    expect(v.kept).toBe(1);
+  });
+
+  it("still offers a conversation you've fully answered", async () => {
+    const first = raw({ From: "Amy <amy@gist.co.uk>", To: ME, Subject: "Hi", "Message-ID": "<amy1@x>" }, daysAgo(3));
+    const reply = raw({ From: ME, To: "amy@gist.co.uk", Subject: "Re: Hi", "Message-ID": "<me1@x>", "In-Reply-To": "<amy1@x>", References: "<amy1@x>" }, daysAgo(2));
+    const { ports } = setup([first], {}, { sent: [reply] });
+    const v = await checkSort(ports, settings());
+    expect(v.groups.map((g) => g.sender)).toEqual(["amy@gist.co.uk"]);
+    expect(v.kept).toBe(0);
   });
 
   it("leaves out Never show senders", async () => {

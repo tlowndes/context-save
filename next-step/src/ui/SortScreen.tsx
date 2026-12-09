@@ -137,7 +137,7 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
         </div>
       )}
       {view && view.folders.length === 0 && <div className="notice">No folders yet. Make some in Proton Mail and they'll show up here.</div>}
-      {view && view.folders.length > 0 && groups.length === 0 && <div className="notice">Nothing to sort. People waiting on a reply always stay put.</div>}
+      {view && view.folders.length > 0 && groups.length === 0 && <div className="notice">{emptyNote(view.kept, view.waitDays)}</div>}
 
       {view &&
         groups.map((g, i) => {
@@ -215,4 +215,11 @@ export function SortScreen({ shell, onUndoable, refreshKey, onCount }: Props) {
       )}
     </div>
   );
+}
+
+/** Why the Sort tab is empty when Proton's inbox isn't. */
+export function emptyNote(kept: number, waitDays: number): string {
+  if (kept === 0) return "Nothing to sort.";
+  const n = kept === 1 ? "1 conversation stays" : `${kept} conversations stay`;
+  return `Nothing to sort. ${n} put: someone's waiting on a reply from you, or you've said to leave it. People show under Waiting once they've waited ${waitDays}+ days.`;
 }
