@@ -164,6 +164,7 @@ textarea.field { resize: vertical; font: inherit; font-size: 14px; }
 /* Sort tab */
 .card.sort .why { font-size: 12px; }
 .card.sort .why .to { color: var(--accent); font-weight: 600; }
+.card.sort .why.waiting { color: var(--accent); }
 .muted { color: var(--muted); }
 .pick { flex: 1; min-width: 0; min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .moved li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }

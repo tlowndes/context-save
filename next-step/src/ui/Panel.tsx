@@ -187,7 +187,7 @@ export function Panel({ shell }: { shell: Shell }) {
         ) : (
           <>
             <h1>Tidy the rest</h1>
-            <p className="lead">Folders picked from where you've filed things before. People waiting on a reply stay put.</p>
+            <p className="lead">Folders picked from where you've filed things before. People waiting on a reply only move when you tap Move.</p>
           </>
         )}
       </header>

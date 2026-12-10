@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawMessage } from "../../src/core/headers";
 import type { Ports } from "../../src/services/ports";
-import { archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unsubscribeGroup } from "../../src/services/sort";
+import { alwaysMove, forgetRule, archiveGroup, binGroup, checkSort, guessFolders, leaveSender, moveGroup, undoMove, unsubscribeGroup } from "../../src/services/sort";
 import { daysAgo, fakePorts, fromSam, ME, raw, settings } from "../fakes";
 
 const news = (n: number, days = 1) =>
@@ -9,7 +9,7 @@ const news = (n: number, days = 1) =>
 const figma = () => raw({ From: "Figma <updates@figma.com>", To: ME, Subject: "Config", "Message-ID": "<fig@x>" }, daysAgo(1));
 
 /** Fake Bridge with real folders that moves actually change. */
-function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, opts: { generate?: string } = {}) {
+function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, opts: { generate?: string; sent?: RawMessage[] } = {}) {
   const boxes: Record<string, RawMessage[]> = { INBOX: inbox, "Folders/Newsletters": [], Archive: [], ...filed };
   const idOf = (r: RawMessage) => /Message-ID: (.*)/.exec(r.headers)?.[1]?.trim() ?? "";
   const ports = fakePorts({ inbox: [], sent: [] });
@@ -24,7 +24,7 @@ function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, op
     return n;
   };
   ports.mail = {
-    fetch: async () => ({ inbox: [...boxes.INBOX], sent: [] }),
+    fetch: async () => ({ inbox: [...boxes.INBOX], sent: opts.sent ?? [] }),
     message: async () => null,
     folders: async () => ["INBOX", "Sent", "Trash", ...Object.keys(boxes).filter((b) => b !== "INBOX"), "Labels/Work"],
     fetchFolder: async (f) => [...(boxes[f] ?? [])],
@@ -37,11 +37,11 @@ function setup(inbox: RawMessage[], filed: Record<string, RawMessage[]> = {}, op
 }
 
 describe("checkSort", () => {
-  it("suggests from where you've filed them before, and never offers people waiting on you", async () => {
+  it("suggests from where you've filed them before, and marks people waiting on you", async () => {
     const { ports } = setup([news(3), news(4), fromSam(2), figma()], { "Folders/Newsletters": [news(1, 20)] });
     const v = await checkSort(ports, settings());
     expect(v.folders).toEqual(["Folders/Newsletters", "Archive"]);
-    expect(v.groups.map((g) => g.sender)).toEqual(["hello@designweekly.com", "updates@figma.com"]);
+    expect(v.groups.map((g) => [g.sender, g.waiting])).toEqual([["hello@designweekly.com", false], ["updates@figma.com", false], ["sam@example.com", true]]);
     expect(v.groups[0].suggestion).toMatchObject({ folder: "Folders/Newsletters", reason: "sender" });
   });
 
@@ -56,6 +56,60 @@ describe("checkSort", () => {
     const { ports } = setup([news(3)]);
     ports.mail.folders = async () => ["INBOX", "Sent"];
     expect((await checkSort(ports, settings())).groups).toEqual([]);
+  });
+
+  it("moves a whole conversation together, marked when someone's waiting on you", async () => {
+    // Amy wrote, you replied, then she wrote again. Moving only her first email
+    // would leave the conversation in Proton's inbox, so both go on one card.
+    const amy = (n: number, days: number, extra: Record<string, string> = {}) =>
+      raw({ From: "Amy <amy@gist.co.uk>", To: ME, Subject: "Re: Content Creator", "Message-ID": `<amy${n}@x>`, ...extra }, daysAgo(days));
+    const first = amy(1, 3);
+    const reply = raw({ From: ME, To: "amy@gist.co.uk", Subject: "Re: Content Creator", "Message-ID": "<me1@x>", "In-Reply-To": "<amy1@x>", References: "<amy1@x>" }, daysAgo(2));
+    const again = amy(2, 1, { "In-Reply-To": "<me1@x>", References: "<amy1@x> <me1@x>" });
+    const { ports, boxes } = setup([first, again, news(3)], {}, { sent: [reply] });
+    const v = await checkSort(ports, settings());
+    const amyCard = v.groups.find((g) => g.sender === "amy@gist.co.uk")!;
+    expect(amyCard).toMatchObject({ waiting: true, messageIds: ["<amy2@x>", "<amy1@x>"] });
+    expect(v.kept).toBe(0);
+    await moveGroup(ports, amyCard, "Archive");
+    expect(boxes.INBOX).toHaveLength(1);
+  });
+
+  it("goes under whoever wrote last when a conversation has several people", async () => {
+    const a = raw({ From: "Jane <jane@ws.co.uk>", To: ME, Subject: "Carl", "Message-ID": "<j1@x>" }, daysAgo(2));
+    const b = raw({ From: "Marketing <marketing@ws.co.uk>", To: ME, Subject: "Re: Carl", "Message-ID": "<k1@x>", References: "<j1@x>" }, daysAgo(1));
+    const { ports } = setup([a, b]);
+    const v = await checkSort(ports, settings());
+    expect(v.groups.map((g) => [g.sender, g.messageIds])).toEqual([["marketing@ws.co.uk", ["<k1@x>", "<j1@x>"]]]);
+  });
+
+  it("never moves someone waiting on you by itself, even once trusted", async () => {
+    const { ports, boxes } = setup([fromSam(2)]);
+    for (const n of [1, 2, 3]) {
+      const v = await checkSort(ports, settings());
+      await moveGroup(ports, v.groups[0], "Archive");
+      boxes.INBOX.push(fromSam(2 + n));
+    }
+    const v = await checkSort(ports, settings());
+    expect(v.autoMoved).toBe(0);
+    expect(v.groups[0]).toMatchObject({ sender: "sam@example.com", waiting: true, streak: 3 });
+  });
+
+  it("leaves out conversations you said you're avoiding", async () => {
+    const { ports } = setup([fromSam(5), news(3)]);
+    await ports.store.write("marks.json", JSON.stringify({ "<sam-5@example.com>": { kind: "avoiding", at: daysAgo(1).toISOString(), from: "Sam", subject: "x" } }));
+    const v = await checkSort(ports, settings());
+    expect(v.groups.map((g) => g.sender)).toEqual(["hello@designweekly.com"]);
+    expect(v.kept).toBe(1);
+  });
+
+  it("still offers a conversation you've fully answered", async () => {
+    const first = raw({ From: "Amy <amy@gist.co.uk>", To: ME, Subject: "Hi", "Message-ID": "<amy1@x>" }, daysAgo(3));
+    const reply = raw({ From: ME, To: "amy@gist.co.uk", Subject: "Re: Hi", "Message-ID": "<me1@x>", "In-Reply-To": "<amy1@x>", References: "<amy1@x>" }, daysAgo(2));
+    const { ports } = setup([first], {}, { sent: [reply] });
+    const v = await checkSort(ports, settings());
+    expect(v.groups.map((g) => g.sender)).toEqual(["amy@gist.co.uk"]);
+    expect(v.kept).toBe(0);
   });
 
   it("leaves out Never show senders", async () => {
@@ -165,5 +219,38 @@ describe("guessFolders", () => {
     v = await guessFolders(ports, await checkSort(ports, settings()));
     expect(v.groups[0].suggestion?.reason).toBe("model");
     expect(calls.filter((c) => c === "model")).toHaveLength(1);
+  });
+});
+
+describe("rules", () => {
+  it("Always moves now, lists the rule, moves the next one by itself, and Stop takes it away", async () => {
+    const { ports, boxes } = setup([news(1)]);
+    let v = await checkSort(ports, settings());
+    expect(v.rules).toEqual([]);
+    await alwaysMove(ports, v.groups[0], "Folders/Newsletters");
+    expect(boxes["Folders/Newsletters"]).toHaveLength(1);
+
+    boxes.INBOX.push(news(2));
+    v = await checkSort(ports, settings());
+    expect(v.autoMoved).toBe(1);
+    expect(v.rules).toEqual([{ sender: "hello@designweekly.com", name: "Design Weekly", folder: "Folders/Newsletters" }]);
+
+    await forgetRule(ports, "hello@designweekly.com");
+    boxes.INBOX.push(news(3));
+    v = await checkSort(ports, settings());
+    expect(v.autoMoved).toBe(0);
+    expect(v.rules).toEqual([]);
+    expect(v.groups).toHaveLength(1);
+  });
+
+  it("lists senders trusted the slow way too", async () => {
+    const { ports, boxes } = setup([news(1)]);
+    for (const n of [2, 3, 4]) {
+      const v = await checkSort(ports, settings());
+      await moveGroup(ports, v.groups[0], "Folders/Newsletters");
+      boxes.INBOX.push(news(n));
+    }
+    const v = await checkSort(ports, settings());
+    expect(v.rules.map((r) => r.folder)).toEqual(["Folders/Newsletters"]);
   });
 });

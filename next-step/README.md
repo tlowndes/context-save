@@ -76,7 +76,7 @@ The **Sort** tab groups the rest of your inbox by sender and suggests a folder f
 2. Where you've already filed their mail (last 180 days of each folder), or, failing that, other mail from their company. Shared domains like gmail.com don't count.
 3. The built-in model's guess from your folder names, if it's downloaded. Asked once per sender and remembered.
 
-Tap **Move**, pick another folder, or **Leave** (hides that sender for a fortnight). Moving a sender to the same folder **3 times in a row** makes them trusted, and their mail then moves by itself on each check (Settings → switch it off). Everything moved today is listed with Undo, and an Undo stops that sender being trusted.
+Tap **Move**, pick another folder, or **Leave** (hides that sender for a fortnight). Moving a sender to the same folder **3 times in a row** makes them trusted, and their mail then moves by itself on each check (Settings → switch it off). **Always** skips the wait: it moves them now and makes the rule straight away. Every rule is listed under "Moves by itself", each with **Stop**. Everything moved today is listed with Undo, and an Undo stops that sender being trusted.
 
 Each sender also has **Archive**, **Delete** and, for newsletters, **Unsubscribe**. Each asks first.
 
@@ -86,7 +86,7 @@ Each sender also has **Archive**, **Delete** and, for newsletters, **Unsubscribe
 
 Archive and Delete show under "Moved today" with Undo.
 
-Sort only files between the inbox, **Archive** and your own **Folders/…** (never Spam or labels); Delete is the only move into the bin. Never sorted, by hand or by itself: emails from real people you haven't answered, emails you said you're avoiding, and anyone on "Never show". Choices live in `sorting.json` beside `marks.json`.
+Sort only files between the inbox, **Archive** and your own **Folders/…** (never Spam or labels); Delete is the only move into the bin. Emails from real people you haven't answered show in Sort marked "Waiting on a reply from you" and only move when you tap Move, never by themselves. Never in Sort at all: emails you said you're avoiding, and anyone on "Never show". A whole conversation always moves together, so no half-moved thread is left in Proton's inbox. Choices live in `sorting.json` beside `marks.json`.
 
 ## Privacy
 
