@@ -9,7 +9,8 @@
 #   Add -ShowTestToast to also pop one test notification.
 
 param(
-    [switch]$ShowTestToast
+    [switch]$ShowTestToast,
+    [switch]$TestFocusSession
 )
 
 $ErrorActionPreference = 'Continue'
@@ -178,6 +179,59 @@ if ($foundType) {
     }
 } else {
     Add-Line "No focus session manager type found under these names. The name appears in the metadata, so the namespace may differ."
+}
+
+# 6. Focus session test. OFF unless you pass -TestFocusSession.
+#    Starts a focus session for about 3 seconds, then ends it in a finally
+#    block, so it ends even if something errors. Only zero-argument methods
+#    with start/end names are called. If none match, nothing is started.
+if ($TestFocusSession) {
+    Add-Section '6. Focus session test (you asked for it)'
+    if (-not $foundType) {
+        Add-Line "Skipped: no focus session manager type was found."
+    } else {
+        $mgr = $null
+        try {
+            $mgr = $foundType::GetDefault()
+            Add-Line ("GetDefault returned: " + $mgr.GetType().FullName)
+        } catch {
+            Add-Line ("GetDefault failed: " + $_.Exception.Message)
+        }
+        if ($mgr) {
+            try {
+                $sigs = $mgr | Get-Member -MemberType Method -ErrorAction Stop | Where-Object { $_.Name -notin 'Equals','GetHashCode','GetType','ToString' }
+                foreach ($s in $sigs) { Add-Line ("Method: " + $s.Definition) }
+                $startName = $sigs | Where-Object { $_.Name -match 'Start|Begin' -and $_.Definition -match '\(\)' } | Select-Object -First 1
+                $endName   = $sigs | Where-Object { $_.Name -match 'End|Stop' -and $_.Definition -match '\(\)' } | Select-Object -First 1
+                if (-not $startName -or -not $endName) {
+                    Add-Line "No zero-argument start and end methods matched, so nothing was started. Send this section back and I'll adjust."
+                } else {
+                    $started = $false
+                    try {
+                        $startM = $startName.Name
+                        $null = $mgr.$startM()
+                        $started = $true
+                        Add-Line ("Started with " + $startM + "()")
+                        Start-Sleep -Seconds 3
+                    } catch {
+                        Add-Line ("Start failed: " + $_.Exception.Message)
+                    } finally {
+                        if ($started) {
+                            try {
+                                $endM = $endName.Name
+                                $null = $mgr.$endM()
+                                Add-Line ("Ended with " + $endM + "()")
+                            } catch {
+                                Add-Line ("End failed, check Focus in Action Center: " + $_.Exception.Message)
+                            }
+                        }
+                    }
+                }
+            } catch {
+                Add-Line ("Could not list or run methods: " + $_.Exception.Message)
+            }
+        }
+    }
 }
 
 # Save the report to the Desktop.
