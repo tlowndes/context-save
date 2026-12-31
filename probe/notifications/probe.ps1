@@ -1,0 +1,125 @@
+# Quiet Screen, step 1: notification probe.
+#
+# READ-ONLY. This script changes no settings, turns on no focus session and
+# edits no registry values. It only reads what Windows exposes and writes a
+# text report to your Desktop.
+#
+# Run in Windows PowerShell (not as administrator):
+#   powershell -ExecutionPolicy Bypass -File .\probe.ps1
+#   Add -ShowTestToast to also pop one test notification.
+
+param(
+    [switch]$ShowTestToast
+)
+
+$ErrorActionPreference = 'Continue'
+$report = New-Object System.Collections.Generic.List[string]
+
+function Add-Line([string]$text) {
+    $report.Add($text)
+    Write-Host $text
+}
+
+function Add-Section([string]$title) {
+    Add-Line ''
+    Add-Line "== $title =="
+}
+
+Add-Line "Quiet Screen notification probe"
+Add-Line ("Run at: " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+
+# 0. Machine
+Add-Section '0. This PC'
+try {
+    $os = Get-CimInstance Win32_OperatingSystem
+    Add-Line ("Windows: " + $os.Caption + " build " + $os.BuildNumber)
+} catch {
+    Add-Line ("Could not read Windows version: " + $_.Exception.Message)
+}
+Add-Line ("PowerShell: " + $PSVersionTable.PSVersion)
+
+# 1. Quiet hours / Do Not Disturb state, from the registry (read only).
+#    Windows stores these as binary blobs. We only report whether the keys
+#    exist and when they last changed, not what is inside them.
+Add-Section '1. Quiet hours / Do Not Disturb keys (read only)'
+$roots = @(
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount',
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+)
+$found = 0
+foreach ($root in $roots) {
+    if (-not (Test-Path $root)) {
+        Add-Line ("Missing: " + $root)
+        continue
+    }
+    try {
+        $keys = Get-ChildItem -Path $root -Recurse -ErrorAction Stop |
+            Where-Object { $_.PSChildName -match 'quiethours|focus|nocturne' }
+        foreach ($k in $keys) {
+            $found++
+            $dataLength = 0
+            try {
+                $data = (Get-ItemProperty -Path $k.PSPath -Name Data -ErrorAction Stop).Data
+                if ($data) { $dataLength = $data.Length }
+            } catch { }
+            Add-Line ("Found: " + $k.PSChildName + " (Data bytes: " + $dataLength + ")")
+        }
+    } catch {
+        Add-Line ("Could not search " + $root + ": " + $_.Exception.Message)
+    }
+}
+if ($found -eq 0) { Add-Line "No quiet hours or focus keys found in these places." }
+
+# 2. Official toast setting for this app (read only).
+#    NotificationSetting says whether Windows lets PowerShell show toasts.
+Add-Section '2. Toast setting for Windows PowerShell (read only)'
+try {
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $aumid = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid)
+    Add-Line ("ToastNotifier.Setting: " + $notifier.Setting)
+} catch {
+    Add-Line ("Could not read ToastNotifier.Setting: " + $_.Exception.Message)
+}
+
+# 3. Is there a focus session API in this Windows build? (read only)
+#    Windows keeps WinRT metadata (.winmd) files. We search them for the
+#    name. A match means the type exists, not that an ordinary app may use it.
+Add-Section '3. Focus session types in WinRT metadata (read only)'
+try {
+    $winmdDir = Join-Path $env:SystemRoot 'System32\WinMetadata'
+    $hits = Get-ChildItem -Path $winmdDir -Filter '*.winmd' -ErrorAction Stop |
+        Select-String -Pattern 'FocusSession' -SimpleMatch -List
+    if ($hits) {
+        foreach ($h in $hits) { Add-Line ("Mentions FocusSession: " + $h.Filename) }
+    } else {
+        Add-Line "No WinRT metadata mentions FocusSession on this PC."
+    }
+} catch {
+    Add-Line ("Could not search WinMetadata: " + $_.Exception.Message)
+}
+
+# 4. Optional: pop one test toast (only with -ShowTestToast).
+#    Use it to check focus session and Do Not Disturb by hand (see README).
+if ($ShowTestToast) {
+    Add-Section '4. Test toast (you asked for it)'
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Quiet Screen probe</text><text>If you can read this, a normal toast showed.</text></binding></visual></toast>')
+        $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+        $aumid = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($toast)
+        Add-Line "Test toast sent. Did it appear on screen? Note yes or no in the README table."
+    } catch {
+        Add-Line ("Test toast failed: " + $_.Exception.Message)
+    }
+}
+
+# Save the report to the Desktop.
+$desktop = [Environment]::GetFolderPath('Desktop')
+$file = Join-Path $desktop 'quiet-screen-notification-probe.txt'
+$report | Set-Content -Path $file -Encoding UTF8
+Add-Line ''
+Add-Line ("Report saved to: " + $file)
