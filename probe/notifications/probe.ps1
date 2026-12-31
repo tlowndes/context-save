@@ -117,6 +117,42 @@ if ($ShowTestToast) {
     }
 }
 
+# 5. Focus session manager: look only (read only).
+#    Finds the type and lists its static members. It does NOT call any of
+#    them, so nothing is turned on or off. Next step decides whether to call.
+Add-Section '5. Focus session manager, look only (read only)'
+$candidates = @(
+    'Windows.UI.FocusSessionManager',
+    'Windows.UI.Shell.FocusSessionManager',
+    'Windows.UI.Core.FocusSessionManager',
+    'Windows.UI.FocusSessionManagerStatics'
+)
+$foundType = $null
+foreach ($name in $candidates) {
+    try {
+        $t = [Type]::GetType("$name, Windows, ContentType=WindowsRuntime")
+        if ($t) {
+            Add-Line ("Type found: " + $name)
+            $foundType = $t
+            break
+        } else {
+            Add-Line ("Not found: " + $name)
+        }
+    } catch {
+        Add-Line ("Could not look up " + $name + ": " + $_.Exception.Message)
+    }
+}
+if ($foundType) {
+    try {
+        $members = $foundType | Get-Member -Static -ErrorAction Stop | ForEach-Object { $_.Name + ' (' + $_.MemberType + ')' }
+        Add-Line ("Static members: " + (($members | Select-Object -Unique) -join ', '))
+    } catch {
+        Add-Line ("Could not list static members: " + $_.Exception.Message)
+    }
+} else {
+    Add-Line "No focus session manager type found under these names. The name appears in the metadata, so the namespace may differ."
+}
+
 # Save the report to the Desktop.
 $desktop = [Environment]::GetFolderPath('Desktop')
 $file = Join-Path $desktop 'quiet-screen-notification-probe.txt'
