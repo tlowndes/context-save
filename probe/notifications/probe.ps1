@@ -168,6 +168,14 @@ if ($foundType) {
     } catch {
         Add-Line ("Could not list static members: " + $_.Exception.Message)
     }
+    # Read the IsSupported property only. It says whether this Windows build
+    # supports focus sessions. It does not start one. GetDefault is NOT called.
+    try {
+        $supported = $foundType::IsSupported
+        Add-Line ("FocusSessionManager.IsSupported: " + $supported)
+    } catch {
+        Add-Line ("Could not read IsSupported: " + $_.Exception.Message)
+    }
 } else {
     Add-Line "No focus session manager type found under these names. The name appears in the metadata, so the namespace may differ."
 }
