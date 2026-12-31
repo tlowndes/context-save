@@ -14,6 +14,7 @@ pub struct Settings {
     pub pc: String,
     pub save_shortcut: String,
     pub restore_shortcut: String,
+    pub quiet_shortcut: String,
 }
 
 impl Default for Settings {
@@ -23,7 +24,15 @@ impl Default for Settings {
             pc: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into()),
             save_shortcut: "Ctrl+Alt+S".into(),
             restore_shortcut: "Ctrl+Alt+R".into(),
+            quiet_shortcut: "Ctrl+Alt+Q".into(),
         }
+    }
+}
+
+impl Settings {
+    /// Each shortcut with what it does.
+    pub fn shortcuts(&self) -> [(&str, &str); 3] {
+        [("save", &self.save_shortcut), ("restore", &self.restore_shortcut), ("quiet", &self.quiet_shortcut)]
     }
 }
 
@@ -53,4 +62,16 @@ pub fn context_dir(vault: &str) -> Option<PathBuf> {
         return None;
     }
     Some(Path::new(vault).join("99 - Meta").join("Context Save"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_from_before_quiet_screen_get_its_shortcut() {
+        let s: Settings = serde_json::from_str(r#"{"vault":"C:/Vault","saveShortcut":"Ctrl+Alt+1"}"#).unwrap();
+        assert_eq!(s.save_shortcut, "Ctrl+Alt+1");
+        assert_eq!(s.quiet_shortcut, "Ctrl+Alt+Q");
+    }
 }

@@ -4,8 +4,10 @@
 import { buildSave, documentsToLookUp } from "../core/capture";
 import { lnkTarget } from "../core/lnk";
 import { noteFileName, parseNote, renderNote, uniqueName } from "../core/note";
+import { withoutQuiet } from "../core/quiet";
 import type { LiveWindow, Monitor, SaveEntry, SaveFile } from "../core/types";
 import { joinPath, savesDir, type Ports, type Settings } from "./ports";
+import { readQuiet } from "./quiet";
 
 /** What was on screen the moment the shortcut was pressed. */
 export interface Snapshot {
@@ -15,8 +17,10 @@ export interface Snapshot {
 }
 
 export async function takeSnapshot(ports: Ports): Promise<Snapshot> {
-  const [live, monitors] = await Promise.all([ports.desktop.listWindows(), ports.desktop.listMonitors()]);
-  return { live, monitors, at: ports.clock.now() };
+  const at = ports.clock.now();
+  const [live, monitors, quiet] = await Promise.all([ports.desktop.listWindows(), ports.desktop.listMonitors(), readQuiet(ports)]);
+  // While the screen is quiet, save the windows as they were before they were hidden.
+  return { live: quiet ? withoutQuiet(quiet, live) : live, monitors, at };
 }
 
 /** Finds full paths for Office-style titles through Windows' recent files. Missing ones are left out. */

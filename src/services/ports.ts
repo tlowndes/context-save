@@ -12,6 +12,10 @@ export interface Desktop {
   /** Moves and sizes a window and brings it to the front. */
   placeWindow(hwnd: number, rect: Rect, state: ShowState): Promise<void>;
   minimiseWindows(hwnds: number[]): Promise<void>;
+  /** Brings minimised windows back where they were, without giving any of them the keyboard. */
+  unminimiseWindows(windows: { hwnd: number; maximised: boolean }[]): Promise<void>;
+  /** Layers windows in this order, front first, without moving them. `focus` gives the first one the keyboard. */
+  stackWindows(hwnds: number[], focus: boolean): Promise<void>;
   /** Starts a program. Resolves once it has started, not once its window is up. */
   launch(exe: string, args: string[]): Promise<void>;
   fileExists(path: string): Promise<boolean>;
@@ -28,6 +32,16 @@ export interface Vault {
   remove(path: string): Promise<void>;
 }
 
+/**
+ * What Quiet Screen has hidden, in one small file on this PC. It stays out of
+ * the vault, as window titles can be private. While it exists, the screen is quiet.
+ */
+export interface QuietStore {
+  read(): Promise<string | null>;
+  write(text: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
 export interface Clock {
   now(): Date;
   sleep(ms: number): Promise<void>;
@@ -37,6 +51,7 @@ export interface Ports {
   desktop: Desktop;
   vault: Vault;
   clock: Clock;
+  quiet: QuietStore;
 }
 
 export interface Settings {

@@ -38,6 +38,13 @@ pub struct Monitor {
     pub primary: bool,
 }
 
+/// A minimised window to bring back, and whether it was maximised before.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Unminimise {
+    pub hwnd: isize,
+    pub maximised: bool,
+}
+
 #[cfg(windows)]
 mod imp {
     use super::{LiveWindow, Monitor, Rect, ShowState};
@@ -50,9 +57,11 @@ mod imp {
     };
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER,
-        HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+        EnumWindows, GetAncestor, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow,
+        SetWindowDisplayAffinity, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HWND_TOP,
+        HWND_TOPMOST, SHOW_WINDOW_CMD, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
+        SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
     };
 
     const MONITORINFOF_PRIMARY: u32 = 1;
@@ -217,15 +226,84 @@ mod imp {
         Ok(())
     }
 
+    /// ShowWindow waits for the other app to answer, so one that has frozen is only asked.
+    unsafe fn show(h: HWND, cmd: SHOW_WINDOW_CMD) {
+        if IsHungAppWindow(h) != 0 {
+            ShowWindowAsync(h, cmd);
+        } else {
+            ShowWindow(h, cmd);
+        }
+    }
+
     pub fn minimise(hwnds: &[isize]) {
         for &hwnd in hwnds {
             let h = hwnd as HWND;
             unsafe {
                 if IsWindow(h) != 0 {
-                    ShowWindow(h, SW_SHOWMINNOACTIVE);
+                    show(h, SW_SHOWMINNOACTIVE);
                 }
             }
         }
+    }
+
+    pub fn unminimise(windows: &[super::Unminimise]) {
+        unsafe {
+            let front = GetForegroundWindow();
+            // Back to front, so they stack much as they were.
+            for w in windows.iter().rev() {
+                let h = w.hwnd as HWND;
+                if IsWindow(h) != 0 && IsIconic(h) != 0 {
+                    // Only SW_RESTORE goes back to maximised, though it also activates the window.
+                    show(h, if w.maximised { SW_RESTORE } else { SW_SHOWNOACTIVATE });
+                }
+            }
+            if !front.is_null() && GetForegroundWindow() != front {
+                SetForegroundWindow(front);
+            }
+        }
+    }
+
+    pub fn stack(hwnds: &[isize], focus: bool) {
+        unsafe {
+            for &hwnd in hwnds.iter().rev() {
+                let h = hwnd as HWND;
+                if IsWindow(h) != 0 && IsHungAppWindow(h) == 0 {
+                    SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+            if let (true, Some(&first)) = (focus, hwnds.first()) {
+                SetForegroundWindow(first as HWND);
+            }
+        }
+    }
+
+    /// The window in use. For a dialog, the window it belongs to.
+    pub fn front() -> Option<isize> {
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.is_null() {
+                return None;
+            }
+            let root = GetAncestor(h, GA_ROOTOWNER);
+            Some(if root.is_null() { h } else { root } as isize)
+        }
+    }
+
+    pub fn is_showing(hwnd: isize) -> bool {
+        let h = hwnd as HWND;
+        unsafe { IsWindowVisible(h) != 0 && IsIconic(h) == 0 }
+    }
+
+    pub fn show_card(hwnd: isize) {
+        let h = hwnd as HWND;
+        unsafe {
+            SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+
+    pub fn hide_card(hwnd: isize) {
+        unsafe { ShowWindow(hwnd as HWND, SW_HIDE) };
     }
 }
 
@@ -242,6 +320,16 @@ mod imp {
         Err("Moving windows only works on Windows.".into())
     }
     pub fn minimise(_hwnds: &[isize]) {}
+    pub fn unminimise(_windows: &[super::Unminimise]) {}
+    pub fn stack(_hwnds: &[isize], _focus: bool) {}
+    pub fn front() -> Option<isize> {
+        None
+    }
+    pub fn is_showing(_hwnd: isize) -> bool {
+        false
+    }
+    pub fn show_card(_hwnd: isize) {}
+    pub fn hide_card(_hwnd: isize) {}
 }
 
 #[tauri::command]
@@ -266,6 +354,19 @@ pub fn place_window(hwnd: isize, rect: Rect, state: ShowState) -> Result<(), Str
 pub fn minimise_windows(hwnds: Vec<isize>) {
     imp::minimise(&hwnds)
 }
+
+#[tauri::command]
+pub fn unminimise_windows(windows: Vec<Unminimise>) {
+    imp::unminimise(&windows)
+}
+
+#[tauri::command]
+pub fn stack_windows(hwnds: Vec<isize>, focus: bool) {
+    imp::stack(&hwnds, focus)
+}
+
+// Used by Quiet Screen, not called from the web side.
+pub use imp::{front, hide_card, is_showing, show_card};
 
 /// Starts a program with optional arguments (a file or folder to open).
 #[tauri::command]

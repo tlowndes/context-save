@@ -1,12 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { desktopShell, isDesktop, type Shell } from "./platform/desktop";
+import { QuietCard } from "./ui/QuietCard";
 import { RestorePanel } from "./ui/RestorePanel";
 import { SaveBox } from "./ui/SaveBox";
 import { Settings } from "./ui/Settings";
 import "./ui/styles.css";
 
-// One bundle serves three windows; `?view=` says which.
+// One bundle serves every window; `?view=` says which.
 const params = new URLSearchParams(window.location.search);
 const view = params.get("view") ?? "restore";
 
@@ -23,7 +24,7 @@ async function start() {
   }
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      {view === "save" ? <SaveBox shell={shell} /> : view === "settings" ? <Settings shell={shell} /> : <RestorePanel shell={shell} />}
+      {view === "save" ? <SaveBox shell={shell} /> : view === "settings" ? <Settings shell={shell} /> : view === "quiet" ? <QuietCard shell={shell} /> : <RestorePanel shell={shell} />}
     </StrictMode>,
   );
 }
