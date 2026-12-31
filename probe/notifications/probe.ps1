@@ -41,20 +41,24 @@ Add-Line ("PowerShell: " + $PSVersionTable.PSVersion)
 # 1. Quiet hours / Do Not Disturb state, from the registry (read only).
 #    Windows stores these as binary blobs. We only report whether the keys
 #    exist and when they last changed, not what is inside them.
+#    Version 2: searches all of CloudStore and Notifications, and matches
+#    more names (quiet, focus, dnd, nocturne, donotdisturb).
 Add-Section '1. Quiet hours / Do Not Disturb keys (read only)'
 $roots = @(
-    'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount',
-    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore',
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications'
 )
 $found = 0
+$scanned = 0
 foreach ($root in $roots) {
     if (-not (Test-Path $root)) {
         Add-Line ("Missing: " + $root)
         continue
     }
     try {
-        $keys = Get-ChildItem -Path $root -Recurse -ErrorAction Stop |
-            Where-Object { $_.PSChildName -match 'quiethours|focus|nocturne' }
+        $all = Get-ChildItem -Path $root -Recurse -ErrorAction SilentlyContinue
+        $scanned += @($all).Count
+        $keys = $all | Where-Object { $_.PSChildName -match 'quiet|focus|nocturne|donotdisturb|dnd' }
         foreach ($k in $keys) {
             $found++
             $dataLength = 0
@@ -62,38 +66,53 @@ foreach ($root in $roots) {
                 $data = (Get-ItemProperty -Path $k.PSPath -Name Data -ErrorAction Stop).Data
                 if ($data) { $dataLength = $data.Length }
             } catch { }
-            Add-Line ("Found: " + $k.PSChildName + " (Data bytes: " + $dataLength + ")")
+            Add-Line ("Found: " + $k.Name + " (Data bytes: " + $dataLength + ")")
         }
     } catch {
         Add-Line ("Could not search " + $root + ": " + $_.Exception.Message)
     }
 }
-if ($found -eq 0) { Add-Line "No quiet hours or focus keys found in these places." }
+Add-Line ("Keys scanned: " + $scanned)
+if ($found -eq 0) { Add-Line "No quiet hours or focus keys found under CloudStore or Notifications." }
 
 # 2. Official toast setting for this app (read only).
 #    NotificationSetting says whether Windows lets PowerShell show toasts.
+#    Version 2: prints the raw number too, since the name printed blank last time.
 Add-Section '2. Toast setting for Windows PowerShell (read only)'
 try {
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
     $aumid = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
     $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid)
-    Add-Line ("ToastNotifier.Setting: " + $notifier.Setting)
+    $setting = $notifier.Setting
+    if ($null -eq $setting) {
+        Add-Line "ToastNotifier.Setting: (null)"
+    } else {
+        Add-Line ("ToastNotifier.Setting name: " + $setting.ToString())
+        Add-Line ("ToastNotifier.Setting number: " + [int]$setting)
+    }
 } catch {
     Add-Line ("Could not read ToastNotifier.Setting: " + $_.Exception.Message)
 }
 
 # 3. Is there a focus session API in this Windows build? (read only)
 #    Windows keeps WinRT metadata (.winmd) files. We search them for the
-#    name. A match means the type exists, not that an ordinary app may use it.
-Add-Section '3. Focus session types in WinRT metadata (read only)'
+#    name and print the exact names found. A match means the type exists,
+#    not that an ordinary app may use it.
+Add-Section '3. Focus session names in WinRT metadata (read only)'
 try {
     $winmdDir = Join-Path $env:SystemRoot 'System32\WinMetadata'
-    $hits = Get-ChildItem -Path $winmdDir -Filter '*.winmd' -ErrorAction Stop |
-        Select-String -Pattern 'FocusSession' -SimpleMatch -List
-    if ($hits) {
-        foreach ($h in $hits) { Add-Line ("Mentions FocusSession: " + $h.Filename) }
+    $files = Get-ChildItem -Path $winmdDir -Filter '*.winmd' -ErrorAction Stop
+    $names = New-Object System.Collections.Generic.SortedSet[string]
+    foreach ($f in $files) {
+        $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName))
+        foreach ($m in [regex]::Matches($text, 'Focus[A-Za-z]{3,40}')) {
+            [void]$names.Add($m.Value + '  (in ' + $f.Name + ')')
+        }
+    }
+    if ($names.Count -gt 0) {
+        foreach ($n in $names) { Add-Line ("Name: " + $n) }
     } else {
-        Add-Line "No WinRT metadata mentions FocusSession on this PC."
+        Add-Line "No names starting with Focus found in WinRT metadata."
     }
 } catch {
     Add-Line ("Could not search WinMetadata: " + $_.Exception.Message)
