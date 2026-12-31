@@ -1,6 +1,6 @@
 # Quiet Screen: notification test (step 1)
 
-Status: **not yet run on a real Windows PC.** The script has not been executed anywhere yet. Nothing below is proven until the table is filled in from a real run.
+Status: **run on Windows 11 Pro, build 26300, on 31 December 2026.** An ordinary app can't start a focus session. The checks by hand are still to do.
 
 Goal: find out whether an ordinary app can silence notifications before a screen share, in a safe way.
 
@@ -15,7 +15,7 @@ Goal: find out whether an ordinary app can silence notifications before a screen
 
 3. It writes `quiet-screen-notification-probe.txt` to your Desktop. Send that file back.
 
-The script only reads. It does not change settings or turn anything on. Add `-ShowTestToast` to also pop one test notification.
+On its own the script only reads. Add `-ShowTestToast` to also pop one test notification, or `-TestFocusSession` to try starting a focus session for about 3 seconds.
 
 ## Then test by hand (about 5 minutes)
 
@@ -41,11 +41,12 @@ Also note: do calls and reminders still get through with each setting on?
 
 | Check | Result |
 |---|---|
-| Probe ran on Windows | not yet |
-| Windows version | |
-| Focus session type found | |
-| Focus session works for an ordinary app | |
-| Windows rule works | |
-| Test toast suppressed by focus session | |
-| Chat apps still show their own pop-ups | |
-| Decision | |
+| Windows version | Windows 11 Pro, build 26300 |
+| `FocusSessionManager` found | Yes, and `IsSupported` is true |
+| An ordinary app can start a focus session | **No.** "Access is denied. Feature com.microsoft.windows.focussessionmanager.1 is not available" |
+| Windows' own rule works | Not tested yet (row 4 above) |
+| Chat apps still show their own pop-ups | Not tested yet (row 5 above) |
+
+Starting and ending a focus session is a [Limited Access Feature](https://learn.microsoft.com/en-us/uwp/api/windows.ui.shell.focussessionmanager): an app needs an unlock token that Microsoft approves. Microsoft's docs say an app can still [read whether a focus session is running](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/applifecycle/focus-session), but that isn't the same as Do Not Disturb being on. We haven't tried reading it.
+
+**Decision:** Quiet Screen opens the notification settings once, so you can switch on Windows' own rule. The card says notifications aren't silenced whenever it can't be sure they are.
