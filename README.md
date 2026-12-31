@@ -31,6 +31,7 @@ The first run opens Settings: choose your vault (the folder holding `.obsidian`)
 | Save context | `Ctrl+Alt+S`, type where you were, Enter |
 | Save and clear the screen | `Shift+Enter` in the save box (minimises everything that was saved) |
 | Restore | `Ctrl+Alt+R`, or click the tray icon, pick a save, Enter |
+| Quiet Screen, on and off | `Ctrl+Alt+Q`, or **Quiet screen** in the tray menu |
 
 Shortcuts can be changed in Settings. Every action has an undo: a save can be undone from the save box, and **Undo restore** moves windows back where they were and minimises anything it started. Restore never closes anything.
 
@@ -40,7 +41,11 @@ Shortcuts can be changed in Settings. Every action has an undo: a save can be un
 
 **Restoring.** Windows that are still open are moved back. Missing apps are started (with their file, when known) and placed once their window appears. Apps that reopen their own session (VS Code, Figma, Obsidian, browsers) are started once. On a different screen layout, each window keeps its share of the screen.
 
-**Limits.** Restore brings back the app and the file, not your scroll position or cursor inside it; the note covers that. Store (UWP) apps and apps running as administrator can't be moved. Explorer folders come back only when "Display the full path in the title bar" is on. Firefox tabs come in Phase 2.
+**Quiet Screen.** For just before you share your screen. It minimises every window on every screen except the one in front, and a second press puts them back in their places. Teams, Zoom and Slack are never hidden, nor is a browser window whose current tab looks like a Meet, Teams, Zoom or Webex call. What was hidden is written to a small file on this PC (`%LOCALAPPDATA%`, not the vault) before anything moves, so if the app crashes it offers to put things back when it next opens. Quitting puts everything back first. Windows you've closed or reopened yourself are left alone. A save made while quiet records the windows as they were before.
+
+Quiet Screen can't hide browser tabs, so drag the tab you're showing into its own window first. It doesn't silence notifications yet, and the card says so. Apps running as administrator can't be hidden; the card names any it missed. Small floating panels, such as picture-in-picture, aren't hidden or named.
+
+**Limits.** Restore brings back the app and the file, not your scroll position or cursor inside it; the note covers that. Store (UWP) apps and apps running as administrator can't be moved. Explorer folders come back only when "Display the full path in the title bar" is on. Firefox tabs come later (see the roadmap).
 
 ## Where saves live
 
@@ -61,13 +66,14 @@ src/
     matching.ts  Saved windows ⇄ windows open now
     fit.ts       Saved positions → this PC's screens
     lnk.ts       Windows shortcut (.lnk) target reader
+    quiet.ts     What Quiet Screen hides, keeps and puts back
     apps.ts      App names, system windows to skip, document names from titles
-  services/    Save and restore, through ports (Desktop, Vault, Clock)
+  services/    Save, restore and Quiet Screen, through ports (Desktop, Vault, Clock)
   platform/    Tauri implementation of the ports, plus a mock PC for browser previews
-  ui/          Save box, restore panel, settings
+  ui/          Save box, restore panel, settings, Quiet Screen card
 src-tauri/     Rust shell: window listing and placement (Win32), launching apps,
                vault file access, tray, global shortcuts
-tests/         Core unit tests and save/restore tests against a fake desktop
+tests/         Core unit tests and service tests against a fake desktop
 ```
 
 ## Development
@@ -75,13 +81,19 @@ tests/         Core unit tests and save/restore tests against a fake desktop
 ```powershell
 npm test          # unit and service tests
 npm run typecheck
-npm run dev:web   # UI in a browser with a pretend PC: localhost:1421/?view=save | restore | settings
+npm run dev:web   # UI in a browser with a pretend PC: localhost:1421/?view=save | restore | settings | quiet (press Q)
 ```
 
 ## Roadmap
 
 1. **Save and restore apps** (this release)
-2. Firefox tabs and tab groups, via a small extension
-3. Named setups (Work, Play), per-PC defaults, restoring on another PC
-4. Hyperfocus nudges at 90, 105 and 120 minutes, logged to the Focus log; hold-to-talk notes
-5. "Where I was" card in Flight Deck
+2. **Quiet Screen**, one step at a time:
+   - [x] Find out what can silence notifications ([results](probe/notifications/README.md#results))
+   - [x] Hide windows and put them back
+   - [ ] Desktop icons and the taskbar
+   - [ ] Notifications
+   - [ ] Settings: a switch for each part, and the list of apps to keep
+3. Firefox tabs and tab groups, via a small extension
+4. Named setups (Work, Play), per-PC defaults, restoring on another PC
+5. Hyperfocus nudges at 90, 105 and 120 minutes, logged to the Focus log; hold-to-talk notes
+6. "Where I was" card in Flight Deck

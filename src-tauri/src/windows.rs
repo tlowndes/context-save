@@ -1,4 +1,5 @@
-//! Context Save's three windows: the save box, the restore panel and settings.
+//! Context Save's windows: the save box, the restore panel, settings, and the
+//! Quiet Screen card (shown by quiet.rs, as it mustn't take the keyboard).
 //! They are created hidden at start-up (tauri.conf.json) and shown on demand,
 //! so they open instantly from a shortcut.
 use tauri::{AppHandle, Emitter, Manager};

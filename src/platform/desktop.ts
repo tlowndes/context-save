@@ -20,12 +20,20 @@ export interface AppSettings {
   pc: string;
   saveShortcut: string;
   restoreShortcut: string;
+  quietShortcut: string;
 }
 
 export interface HotkeyFailure {
   action: string;
   accelerator: string;
   reason: string;
+}
+
+/** What the shortcut, tray and quit ask of Quiet Screen. */
+export interface QuietRequest {
+  action: "toggle" | "quit";
+  /** The window in front when it was pressed, or null from the tray. */
+  front: number | null;
 }
 
 export interface Shell {
@@ -35,6 +43,12 @@ export interface Shell {
   pickFolder(): Promise<string | null>;
   hide(which: "save" | "restore" | "settings"): Promise<void>;
   show(which: "save" | "restore" | "settings"): Promise<void>;
+  /** Shows the Quiet Screen card without taking the keyboard, at the height it needs. */
+  showCard(height: number): Promise<void>;
+  hideCard(): Promise<void>;
+  onQuiet(fn: (req: QuietRequest) => void): Promise<() => void>;
+  /** Really exits, once everything is back. */
+  exit(): Promise<void>;
   /** Called each time the window is opened from a shortcut or the tray. */
   onOpen(event: "save-open" | "restore-open" | "settings-open", fn: () => void): Promise<() => void>;
 }
@@ -46,6 +60,8 @@ export function desktopShell(): Shell {
       listMonitors: () => invoke<Monitor[]>("list_monitors"),
       placeWindow: (hwnd, rect, state) => invoke("place_window", { hwnd, rect, state }),
       minimiseWindows: (hwnds) => invoke("minimise_windows", { hwnds }),
+      unminimiseWindows: (windows) => invoke("unminimise_windows", { windows }),
+      stackWindows: (hwnds, focus) => invoke("stack_windows", { hwnds, focus }),
       launch: (exe, args) => invoke("launch", { exe, args }),
       fileExists: (path) => invoke<boolean>("file_exists", { path }),
       recentShortcut: async (name) => {
@@ -59,9 +75,15 @@ export function desktopShell(): Shell {
       writeText: (path, text) => invoke("vault_write", { path, text }),
       remove: (path) => invoke("vault_remove", { path }),
     },
+    quiet: {
+      read: () => invoke<string | null>("quiet_read"),
+      write: (text) => invoke("quiet_write", { text }),
+      clear: () => invoke("quiet_clear"),
+    },
     clock: {
       now: () => new Date(),
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      // Timed natively: browsers slow setTimeout down in hidden windows, and the Quiet Screen card's is hidden.
+      sleep: (ms) => invoke("pause", { ms }),
     },
   };
   return {
@@ -75,6 +97,10 @@ export function desktopShell(): Shell {
     },
     hide: (which) => invoke("hide_window", { which }),
     show: (which) => invoke("show_window", { which }),
+    showCard: (height) => invoke("show_card", { height }),
+    hideCard: () => invoke("hide_card"),
+    onQuiet: (fn) => listen<QuietRequest>("quiet", (e) => fn(e.payload)),
+    exit: () => invoke("exit_app"),
     onOpen: (event, fn) => listen(event, () => fn()),
   };
 }

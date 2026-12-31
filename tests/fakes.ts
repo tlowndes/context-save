@@ -28,6 +28,10 @@ export interface FakeDesktop {
   launchDelay: number;
   shortcuts: Record<string, Uint8Array>;
   files: Map<string, string>;
+  /** Windows that won't change, like apps running as administrator. */
+  stuck: Set<number>;
+  /** Quiet Screen's record. */
+  quiet: string | null;
 }
 
 export function fakePorts(init: Partial<FakeDesktop> = {}): { ports: Ports; state: FakeDesktop } {
@@ -42,6 +46,8 @@ export function fakePorts(init: Partial<FakeDesktop> = {}): { ports: Ports; stat
     launchDelay: 600,
     shortcuts: {},
     files: new Map(),
+    stuck: new Set(),
+    quiet: null,
     ...init,
   };
   let t = Date.parse("2026-11-20T14:47:00Z");
@@ -67,7 +73,17 @@ export function fakePorts(init: Partial<FakeDesktop> = {}): { ports: Ports; stat
       },
       minimiseWindows: async (hwnds) => {
         state.minimised.push(...hwnds);
-        for (const w of state.windows) if (hwnds.includes(w.hwnd)) w.state = "minimised";
+        for (const w of state.windows) if (hwnds.includes(w.hwnd) && !state.stuck.has(w.hwnd)) w.state = "minimised";
+      },
+      unminimiseWindows: async (list) => {
+        for (const { hwnd, maximised } of list) {
+          const w = state.windows.find((x) => x.hwnd === hwnd);
+          if (w && w.state === "minimised" && !state.stuck.has(hwnd)) w.state = maximised ? "maximised" : "normal";
+        }
+      },
+      stackWindows: async (hwnds) => {
+        const top = hwnds.flatMap((h) => state.windows.filter((w) => w.hwnd === h));
+        state.windows = [...top, ...state.windows.filter((w) => !hwnds.includes(w.hwnd))];
       },
       launch: async (exe, args) => {
         state.launches.push({ exe, args });
@@ -86,6 +102,11 @@ export function fakePorts(init: Partial<FakeDesktop> = {}): { ports: Ports; stat
       },
       writeText: async (p, text) => void state.files.set(p, text),
       remove: async (p) => void state.files.delete(p),
+    },
+    quiet: {
+      read: async () => state.quiet,
+      write: async (text) => void (state.quiet = text),
+      clear: async () => void (state.quiet = null),
     },
     clock: {
       now: () => new Date(t),
