@@ -202,7 +202,7 @@ if ($TestFocusSession) {
                 $sigs = $mgr | Get-Member -MemberType Method -ErrorAction Stop | Where-Object { $_.Name -notin 'Equals','GetHashCode','GetType','ToString' }
                 foreach ($s in $sigs) { Add-Line ("Method: " + $s.Definition) }
                 $startName = $sigs | Where-Object { $_.Name -match 'Start|Begin' -and $_.Definition -match '\(\)' } | Select-Object -First 1
-                $endName   = $sigs | Where-Object { $_.Name -match 'End|Stop' -and $_.Definition -match '\(\)' } | Select-Object -First 1
+                $endName   = $sigs | Where-Object { $_.Name -match 'Deactivate|End|Stop' -and $_.Definition -match '\(\)' } | Select-Object -First 1
                 if (-not $startName -or -not $endName) {
                     Add-Line "No zero-argument start and end methods matched, so nothing was started. Send this section back and I'll adjust."
                 } else {
