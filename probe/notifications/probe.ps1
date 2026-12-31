@@ -1,8 +1,8 @@
 # Quiet Screen, step 1: notification probe.
 #
-# READ-ONLY. This script changes no settings, turns on no focus session and
-# edits no registry values. It only reads what Windows exposes and writes a
-# text report to your Desktop.
+# Read only unless you add -TestFocusSession. It edits no settings or registry
+# values. It reads what Windows exposes and writes a text report to your Desktop.
+# -TestFocusSession also tries to start a focus session for about 3 seconds.
 #
 # Run in Windows PowerShell (not as administrator):
 #   powershell -ExecutionPolicy Bypass -File .\probe.ps1
