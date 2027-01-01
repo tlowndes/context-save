@@ -1,7 +1,7 @@
 {
   "name": "context-save",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Save your open windows and a 'where I was' note with one shortcut, and put them back later. Windows tray app, notes go to your Obsidian vault.",
   "type": "module",
   "scripts": {
