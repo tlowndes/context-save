@@ -67,6 +67,25 @@ export function Settings({ shell }: { shell: Shell }) {
             <input id="restore-key" className="field plain" value={draft.restoreShortcut} onChange={(e) => set({ restoreShortcut: e.target.value })} />
           </div>
         </div>
+        <div>
+          <label className="title" htmlFor="quiet-key">Quiet Screen shortcut</label>
+          <input id="quiet-key" className="field plain" value={draft.quietShortcut} onChange={(e) => set({ quietShortcut: e.target.value })} />
+          <div className="help">
+            Hides every window but the one in front, and Teams, Zoom and Slack. Press it again to put them back. It can't hide browser tabs: drag the tab you're
+            showing into its own window first.
+          </div>
+        </div>
+        <div>
+          <label className="title" htmlFor="quiet-keep">Also keep showing</label>
+          <input
+            id="quiet-keep"
+            className="field plain"
+            value={draft.quietKeep}
+            placeholder="figma.exe, notion.exe"
+            onChange={(e) => set({ quietKeep: e.target.value })}
+          />
+          <div className="help">App file names that Quiet Screen should leave on screen, separated by commas. Teams, Zoom and Slack are always kept.</div>
+        </div>
         {status && <div className={`notice${status.kind === "warn" ? " warn" : ""}`} role="status">{status.text}</div>}
       </div>
       <div className="actions">

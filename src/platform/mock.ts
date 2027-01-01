@@ -19,7 +19,7 @@ const apps = (): LiveWindow[] => [
 ];
 
 export function mockShell(): Shell {
-  let settings: AppSettings = { vault: "C:\\Users\\tom\\Vault", pc: "STUDIO-PC", saveShortcut: "Ctrl+Alt+S", restoreShortcut: "Ctrl+Alt+R" };
+  let settings: AppSettings = { vault: "C:\\Users\\tom\\Vault", pc: "STUDIO-PC", saveShortcut: "Ctrl+Alt+S", restoreShortcut: "Ctrl+Alt+R", quietShortcut: "Ctrl+Alt+Q", quietKeep: "" };
   const files = new Map<string, string>();
   const dir = savesDir(settings.vault);
   const seed = (note: string, at: Date, setup: string | null, take: number) => {
@@ -32,6 +32,7 @@ export function mockShell(): Shell {
   seed("Picking the next vinyl for the Pi", new Date(now - 20 * 3600_000), "Play", 2);
 
   let windows = apps();
+  let quiet: string | null = null;
   const ports: Ports = {
     desktop: {
       listWindows: async () => windows.map((w) => ({ ...w })),
@@ -42,6 +43,13 @@ export function mockShell(): Shell {
       minimiseWindows: async (hwnds) => {
         windows = windows.map((w) => (hwnds.includes(w.hwnd) ? { ...w, state: "minimised" } : w));
       },
+      unminimiseWindows: async (list) => {
+        windows = windows.map((w) => {
+          const b = list.find((x) => x.hwnd === w.hwnd);
+          return b ? { ...w, state: b.maximised ? "maximised" : "normal" } : w;
+        });
+      },
+      stackWindows: async () => undefined,
       launch: async () => undefined,
       fileExists: async () => true,
       recentShortcut: async () => null,
@@ -51,6 +59,12 @@ export function mockShell(): Shell {
       readText: async (p) => files.get(p) ?? Promise.reject(new Error("missing")),
       writeText: async (p, t) => void files.set(p, t),
       remove: async (p) => void files.delete(p),
+    },
+    quiet: {
+      read: async () => quiet,
+      write: async (text) => void (quiet = text),
+      keep: async (text) => void (quiet = text),
+      clear: async () => void (quiet = null),
     },
     clock: { now: () => new Date(), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) },
   };
@@ -62,6 +76,15 @@ export function mockShell(): Shell {
     hide: async () => undefined,
     minimise: async () => undefined,
     show: async () => undefined,
+    showCard: async () => undefined,
+    hideCard: async () => undefined,
+    // In the browser preview, Q stands in for the shortcut.
+    onQuiet: async (fn) => {
+      const key = (e: KeyboardEvent) => e.key === "q" && fn({ action: "toggle", front: 1 });
+      window.addEventListener("keydown", key);
+      return () => window.removeEventListener("keydown", key);
+    },
+    exit: async () => undefined,
     onOpen: async () => () => undefined,
   };
 }

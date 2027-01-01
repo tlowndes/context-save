@@ -3,9 +3,11 @@ import { who, type Candidate } from "../core/spot";
 import { waitingLabel } from "../core/time";
 import type { Shell } from "../platform/desktop";
 import type { Mark } from "../core/marks";
-import { check, markAvoiding, snooze, unmark, type InboxView } from "../services/inbox";
+import { check, loadMarks, markAvoiding, snooze, unmark, type InboxView } from "../services/inbox";
+import { nudgeTick } from "../services/nudge";
 import { finishStep, restoreMark, type StepView } from "../services/steps";
-import { ticketCode } from "../core/tasks";
+import { clearEmail, undoClear, type Clear } from "../services/email";
+import { railCode } from "../core/tasks";
 import { SortScreen } from "./SortScreen";
 import { StepScreen } from "./StepScreen";
 
@@ -49,14 +51,42 @@ export function Panel({ shell }: { shell: Shell }) {
 
   useEffect(() => {
     void refresh();
-    const off = shell.onOpen("panel-open", () => {
+    const off = shell.onOpen("panel-open", (messageId) => {
       setUndo(null);
       setOpen(null);
       void refresh();
       setSortKey((k) => k + 1);
+      // From the nudge's Show me: straight to its step if you've said it's heavy.
+      if (messageId) {
+        setTab("waiting");
+        void loadMarks(shell.ports).then((m) => m[messageId]?.kind === "avoiding" && setOpen(messageId));
+      }
     });
     return () => void off.then((f) => f());
   }, [refresh, shell]);
+
+  // The daily nudge: the panel window lives (hidden) all day, so it keeps the clock.
+  useEffect(() => {
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const settings = await shell.getSettings();
+        if (await nudgeTick(shell.ports, settings)) await shell.showNudge();
+      } catch {
+        // Tried again next minute.
+      } finally {
+        busy = false;
+      }
+    };
+    const first = window.setTimeout(() => void tick(), 15_000);
+    const every = window.setInterval(() => void tick(), 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, [shell]);
 
   const act = async (fn: () => Promise<void>, next: Undo) => {
     await fn();
@@ -89,6 +119,14 @@ export function Panel({ shell }: { shell: Shell }) {
     await refresh();
   };
 
+  /** Archive or Delete from the email view: it's dealt with, so back to the list with an Undo for both. */
+  const clear = async (messageId: string, how: Clear) => {
+    const c = await clearEmail(shell.ports, messageId, how);
+    setOpen(null);
+    setUndo({ text: how === "bin" ? "Deleted. It's in Proton's bin." : "Archived. Off your list.", ids: [], run: () => undoClear(shell.ports, c) });
+    await refresh();
+  };
+
   const view = status.kind === "ready" ? status.view : null;
   const cards = view?.candidates.slice(0, MAX) ?? [];
 
@@ -114,7 +152,7 @@ export function Panel({ shell }: { shell: Shell }) {
   if (open) {
     return (
       <main className="panel tray">
-        <StepScreen shell={shell} messageId={open} hasClaudeKey={hasClaudeKey} onBack={() => void (setOpen(null), refresh())} onDone={(v) => void done(v)} onUndoable={onUndoable} />
+        <StepScreen shell={shell} messageId={open} hasClaudeKey={hasClaudeKey} onBack={() => void (setOpen(null), refresh())} onDone={(v) => void done(v)} onUndoable={onUndoable} onClear={(how) => clear(open, how)} />
         {footer}
       </main>
     );
@@ -149,7 +187,7 @@ export function Panel({ shell }: { shell: Shell }) {
         ) : (
           <>
             <h1>Tidy the rest</h1>
-            <p className="lead">Folders picked from where you've filed things before. People waiting on a reply stay put.</p>
+            <p className="lead">Folders picked from where you've filed things before. People waiting on a reply only move when you tap Move.</p>
           </>
         )}
       </header>
@@ -194,7 +232,7 @@ export function Panel({ shell }: { shell: Shell }) {
                     <span>
                       <span className="who">{a.from}</span> <span className="muted">{a.subject}</span>
                     </span>
-                    <span className="next">{a.step ? a.step.text : "Get a tiny step"}{a.taskId ? ` · ${ticketCode(a.taskId)}` : ""} →</span>
+                    <span className="next">{a.step ? a.step.text : "Get a tiny step"}{a.railId ? ` · ${railCode(a.railId)}` : ""} →</span>
                   </button>
                 </li>
               ))}

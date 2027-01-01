@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeWords, headerMap, parseAddresses, parseMessage } from "../../src/core/headers";
+import { decodeWords, headerMap, parseAddresses, parseMessage, parseUnsubscribe } from "../../src/core/headers";
 
 describe("headerMap", () => {
   it("unfolds continuation lines and lower-cases names", () => {
@@ -70,5 +70,28 @@ describe("parseMessage", () => {
     const m = parseMessage({ uid: 3, headers: "From: a@b.com\r\nDate: not a date\r\n", internalDate: "2026-11-10T08:00:00Z" }, "inbox");
     expect(m.date.toISOString()).toBe("2026-11-10T08:00:00.000Z");
     expect(m.messageId).toBe("<uid-inbox-3>");
+  });
+});
+
+describe("parseUnsubscribe", () => {
+  it("takes the web link and the mail link", () => {
+    expect(parseUnsubscribe("<mailto:u@x.com?subject=unsub>, <https://x.com/u?id=1>")).toEqual({ web: "https://x.com/u?id=1", mail: "mailto:u@x.com?subject=unsub" });
+    expect(parseUnsubscribe("<mailto:u@x.com>")).toEqual({ web: null, mail: "mailto:u@x.com" });
+  });
+
+  it("joins links folded over two lines", () => {
+    expect(parseUnsubscribe("<https://x.com/u?id=1\r\n 23>")?.web).toBe("https://x.com/u?id=123");
+  });
+
+  it("ignores anything that isn't a web or mail link", () => {
+    expect(parseUnsubscribe("<javascript:alert(1)>, <file:///c:/x>")).toBeNull();
+    expect(parseUnsubscribe("https://x.com/u")).toBeNull();
+    expect(parseUnsubscribe(undefined)).toBeNull();
+  });
+
+  it("is on the parsed message", () => {
+    const m = parseMessage({ uid: 1, headers: "From: a@x.com\r\nList-Unsubscribe: <https://x.com/u>\r\n", internalDate: "2026-11-20T10:00:00Z" }, "inbox");
+    expect(m.unsubscribe).toEqual({ web: "https://x.com/u", mail: null });
+    expect(m.bulk).toBe(true);
   });
 });

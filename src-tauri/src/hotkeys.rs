@@ -1,11 +1,11 @@
-//! Global shortcuts: one to save, one to restore. Bindings come from settings.
+//! Global shortcuts: save, restore and Quiet Screen. Bindings come from settings.
 use std::collections::HashMap;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-use crate::{windows, AppState};
+use crate::{desktop, quiet, windows, AppState};
 
 #[derive(Serialize)]
 pub struct HotkeyFailure {
@@ -25,6 +25,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             match action.as_deref() {
                 Some("save") => windows::open_save(app),
                 Some("restore") => windows::open_restore(app),
+                Some("quiet") => quiet::toggle(app, desktop::front()),
                 _ => {}
             }
         })
@@ -67,5 +68,5 @@ pub fn apply_hotkeys(app: AppHandle, state: State<'_, AppState>) -> Vec<HotkeyFa
         Ok(s) => s.clone(),
         Err(_) => return vec![],
     };
-    apply(&app, &state, &[("save", &s.save_shortcut), ("restore", &s.restore_shortcut)])
+    apply(&app, &state, &s.shortcuts())
 }

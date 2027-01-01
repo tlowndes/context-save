@@ -22,6 +22,16 @@ export interface Message {
   date: Date;
   /** Mailing lists, newsletters and machine mail. */
   bulk: boolean;
+  /** How to unsubscribe, from the List-Unsubscribe header. Null when it has none. */
+  unsubscribe: Unsubscribe | null;
+}
+
+/** The links a newsletter gives for unsubscribing. At least one is set. */
+export interface Unsubscribe {
+  /** An https (or http) page. Preferred: it's what most senders actually act on. */
+  web: string | null;
+  /** A mailto: link, for senders that only take an email. */
+  mail: string | null;
 }
 
 /** What the IMAP side returns per message. */
@@ -104,6 +114,19 @@ export function parseAddresses(value: string | undefined): Address[] {
   return out;
 }
 
+/** Reads `List-Unsubscribe: <https://…>, <mailto:…>`. Anything other than web and mail links is ignored. */
+export function parseUnsubscribe(value: string | undefined): Unsubscribe | null {
+  if (!value) return null;
+  let web: string | null = null;
+  let mail: string | null = null;
+  for (const m of value.matchAll(/<([^<>]+)>/g)) {
+    const link = m[1].replace(/\s+/g, "");
+    if (!web && /^https?:\/\/[^\s"]+$/i.test(link)) web = link;
+    else if (!mail && /^mailto:[^\s"]+@[^\s"]+$/i.test(link)) mail = link;
+  }
+  return web || mail ? { web, mail } : null;
+}
+
 const ids = (value: string | undefined): string[] => (value?.match(/<[^<>\s]+>/g) ?? []).map((s) => s.toLowerCase());
 
 export function parseMessage(raw: RawMessage, folder: Message["folder"]): Message {
@@ -124,6 +147,7 @@ export function parseMessage(raw: RawMessage, folder: Message["folder"]): Messag
     cc: parseAddresses(h.get("cc")),
     subject: decodeWords(h.get("subject") ?? "").trim(),
     date,
+    unsubscribe: parseUnsubscribe(h.get("list-unsubscribe")),
     bulk: h.has("list-unsubscribe") || h.has("list-id") || ["bulk", "list", "junk"].includes(precedence) || !auto.startsWith("no"),
   };
 }

@@ -8,6 +8,7 @@ import { fitWindow } from "../core/fit";
 import { newWindowsFor, pairWindows } from "../core/matching";
 import type { LiveWindow, Rect, SaveFile, SavedWindow, ShowState } from "../core/types";
 import type { Ports } from "./ports";
+import { putBack } from "./quiet";
 
 export interface RestoreOptions {
   /** Minimise open windows that aren't part of the save first. */
@@ -52,6 +53,9 @@ export async function restoreSave(ports: Ports, save: SaveFile, opts: RestoreOpt
   const total = save.windows.length;
   let done = 0;
   const step = (label: string) => opts.onProgress?.(++done, total, label);
+
+  // Put back what Quiet Screen hid first, so Undo returns to the real layout.
+  if (await ports.quiet.read()) await putBack(ports);
 
   const [startLive, monitors] = await Promise.all([desktop.listWindows(), desktop.listMonitors()]);
   const live = userWindows(startLive);

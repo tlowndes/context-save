@@ -3,6 +3,7 @@
 //! starting programs, the tray, global shortcuts and writing into the vault.
 mod desktop;
 mod hotkeys;
+mod quiet;
 mod settings;
 mod tray;
 mod vault;
@@ -31,12 +32,17 @@ fn set_settings(app: AppHandle, state: State<'_, AppState>, next: settings::Sett
     }
     settings::store(&app, &next)?;
     *state.settings.lock().map_err(|e| e.to_string())? = next.clone();
-    Ok(hotkeys::apply(&app, &state, &[("save", &next.save_shortcut), ("restore", &next.restore_shortcut)]))
+    Ok(hotkeys::apply(&app, &state, &next.shortcuts()))
 }
 
 #[tauri::command]
 fn hide_window(app: AppHandle, which: String) {
     windows::hide(&app, &which);
+}
+
+#[tauri::command(async)]
+fn pause(ms: u64) {
+    std::thread::sleep(std::time::Duration::from_millis(ms.min(1000)));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -50,9 +56,11 @@ pub fn run() {
         .setup(|app| {
             let s = settings::load(app.handle());
             app.manage(AppState { settings: Mutex::new(s.clone()), hotkeys: Mutex::new(HashMap::new()) });
+            app.manage(quiet::QuietState::default());
             tray::build(app.handle(), &s)?;
+            quiet::refresh(app.handle());
             let state = app.state::<AppState>();
-            hotkeys::apply(app.handle(), &state, &[("save", &s.save_shortcut), ("restore", &s.restore_shortcut)]);
+            hotkeys::apply(app.handle(), &state, &s.shortcuts());
             // First run: nothing works until the vault is chosen.
             if s.vault.is_empty() {
                 windows::open_settings(app.handle());
@@ -70,6 +78,7 @@ pub fn run() {
             get_settings,
             set_settings,
             hide_window,
+            pause,
             windows::show_window,
             windows::minimise_window,
             hotkeys::apply_hotkeys,
@@ -77,9 +86,18 @@ pub fn run() {
             desktop::list_monitors,
             desktop::place_window,
             desktop::minimise_windows,
+            desktop::unminimise_windows,
+            desktop::stack_windows,
             desktop::launch,
             desktop::file_exists,
             desktop::recent_shortcut,
+            quiet::quiet_read,
+            quiet::quiet_write,
+            quiet::quiet_keep,
+            quiet::quiet_clear,
+            quiet::show_card,
+            quiet::hide_card,
+            quiet::exit_app,
             vault::vault_list,
             vault::vault_read,
             vault::vault_write,

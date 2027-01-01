@@ -4,8 +4,10 @@
 //! BODY.PEEK, so nothing is marked as read. The list only needs headers; a
 //! whole email is read only when you open its next step.
 //!
-//! The one write is `move_messages`, for the Sort tab: it moves emails
-//! between the inbox, Archive and your own folders, and nothing else.
+//! The writes are moves, and nothing else: `move_messages` between the
+//! inbox, Archive and your own folders (Sort and Archive), `trash_messages`
+//! into the bin and `restore_messages` back out of it (Delete and its Undo).
+//! Nothing is ever deleted for good: Proton empties its own bin.
 //! Parsing happens in TypeScript (src/core/headers.ts), where it's tested.
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -189,11 +191,11 @@ pub fn folder_headers(s: &Settings, password: &str, folder: &str, days: u32) -> 
     out
 }
 
-/// Moves emails (by Message-ID) from one folder to another. Returns how many moved.
-pub fn move_messages(s: &Settings, password: &str, ids: &[String], from: &str, to: &str) -> Result<usize, String> {
-    if !movable(from) || !movable(to) || from == to {
-        return Err("Next Step only moves mail between your inbox, Archive and your own folders.".into());
-    }
+/// Proton Bridge's bin.
+const TRASH: &str = "Trash";
+
+/// Finds emails by Message-ID in `from` and UID MOVEs them to `to`. Callers check the folders.
+fn move_by_id(s: &Settings, password: &str, ids: &[String], from: &str, to: &str) -> Result<usize, String> {
     if ids.is_empty() || ids.len() > 500 || !ids.iter().all(|i| safe_id(i)) {
         return Err("Those emails' IDs look odd, so nothing was moved.".into());
     }
@@ -216,6 +218,30 @@ pub fn move_messages(s: &Settings, password: &str, ids: &[String], from: &str, t
     })();
     let _ = session.logout();
     result
+}
+
+/// Moves emails (by Message-ID) from one folder to another. Returns how many moved.
+pub fn move_messages(s: &Settings, password: &str, ids: &[String], from: &str, to: &str) -> Result<usize, String> {
+    if !movable(from) || !movable(to) || from == to {
+        return Err("Next Step only moves mail between your inbox, Archive and your own folders.".into());
+    }
+    move_by_id(s, password, ids, from, to)
+}
+
+/// Delete: moves emails to the bin, where Proton keeps them until it empties it. Never deletes for good.
+pub fn trash_messages(s: &Settings, password: &str, ids: &[String], from: &str) -> Result<usize, String> {
+    if !movable(from) {
+        return Err("Next Step only deletes from your inbox, Archive and your own folders.".into());
+    }
+    move_by_id(s, password, ids, from, TRASH)
+}
+
+/// Undo for Delete: takes emails back out of the bin.
+pub fn restore_messages(s: &Settings, password: &str, ids: &[String], to: &str) -> Result<usize, String> {
+    if !movable(to) {
+        return Err("Next Step only puts mail back in your inbox, Archive or your own folders.".into());
+    }
+    move_by_id(s, password, ids, TRASH, to)
 }
 
 /// A quick check for Settings: logs in, opens the inbox read-only, logs out.
@@ -261,6 +287,13 @@ mod tests {
         for f in ["Trash", "Spam", "Sent", "Labels/Work", "Folders/", "All Mail", "Folders/a\r\nb", ""] {
             assert!(!movable(f), "{f:?}");
         }
+    }
+
+    #[test]
+    fn delete_only_from_folders_you_can_move_between() {
+        // The bin is only ever a destination for Delete, and a source for its Undo.
+        assert!(!movable(TRASH));
+        assert!(movable("INBOX") && movable("Archive"));
     }
 
     #[test]

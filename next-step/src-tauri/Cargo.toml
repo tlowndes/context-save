@@ -1,6 +1,6 @@
 [package]
 name = "next-step"
-version = "0.1.0"
+version = "0.2.0"
 description = "Spots the emails you're avoiding and turns each into one tiny next step"
 edition = "2021"
 rust-version = "1.77"

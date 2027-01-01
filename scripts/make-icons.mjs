@@ -18,7 +18,7 @@ const box = (x, y, cx, cy, hw, hh, r) => {
 const cover = (d, px) => Math.min(Math.max(0.5 - d / px, 0), 1);
 
 /** One pixel of the design in unit space (0..1). Returns [r, g, b, a]. */
-function shade(u, v, px, { tile }) {
+function shade(u, v, px, { tile, quiet, dot }) {
   const layers = [];
   if (tile) layers.push([AMBER, cover(box(u, v, 0.5, 0.5, 0.46, 0.46, 0.2), px)]);
   const ink = tile ? INK : AMBER;
@@ -32,6 +32,14 @@ function shade(u, v, px, { tile }) {
   const tab = box(u, v, 0.62, 0.42, 0.055, 0.13, 0.0);
   const vee = 0.5 + Math.abs(u - 0.62) - v; // negative inside the V cut from the bottom
   layers.push([ink, cover(Math.max(tab, -vee), px)]);
+  if (quiet) {
+    // Quiet Screen on: the screen goes solid, as if switched off.
+    layers.push([ink, cover(outer, px)]);
+  }
+  if (dot) {
+    layers.push([INK, cover(Math.hypot(u - 0.78, v - 0.22) - 0.22, px)]);
+    layers.push([[255, 255, 255], cover(Math.hypot(u - 0.78, v - 0.22) - 0.16, px)]);
+  }
   let rgb = [0, 0, 0];
   let a = 0;
   for (const [c, alpha] of layers) {
@@ -115,4 +123,6 @@ writeFileSync(new URL("128x128@2x.png", OUT), app(256));
 writeFileSync(new URL("icon.png", OUT), app(512));
 writeFileSync(new URL("icon.ico", OUT), ico([16, 24, 32, 48, 64, 256].map((s) => [s, app(s)])));
 writeFileSync(new URL("tray.png", OUT), png(32, { tile: true }));
+writeFileSync(new URL("tray-quiet.png", OUT), png(32, { tile: true, quiet: true }));
+writeFileSync(new URL("tray-quiet-long.png", OUT), png(32, { tile: true, quiet: true, dot: true }));
 console.log("Icons written to src-tauri/icons/");

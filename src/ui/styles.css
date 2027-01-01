@@ -109,3 +109,8 @@ h1 { margin: 0; font-size: 22px; font-weight: 600; }
 .del:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
 .notice.undo { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; }
 .notice.undo span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Quiet Screen card: its window is sized to fit, so this one doesn't fill the height. */
+.card { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px; border: 1px solid var(--line); border-left: 3px solid var(--accent); }
+.card h1 { font-size: 16px; }
+.card .lead { overflow-wrap: anywhere; }
+.card .actions { margin-top: 8px; }
