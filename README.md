@@ -72,7 +72,7 @@ src/
   platform/    Tauri implementation of the ports, plus a mock PC for browser previews
   ui/          Save box, restore panel, settings, Quiet Screen card
 src-tauri/     Rust shell: window listing and placement (Win32), launching apps,
-               vault file access, tray, global shortcuts
+               vault file access, tray, global shortcuts, Quiet Screen's record and card
 tests/         Core unit tests and service tests against a fake desktop
 ```
 
@@ -92,7 +92,8 @@ npm run dev:web   # UI in a browser with a pretend PC: localhost:1421/?view=save
    - [x] Hide windows and put them back
    - [ ] Desktop icons and the taskbar
    - [ ] Notifications
-   - [ ] Settings: a switch for each part, and the list of apps to keep
+   - [x] Settings: the list of extra apps to keep showing
+   - [ ] Settings: a switch for each part
 3. Firefox tabs and tab groups, via a small extension
 4. Named setups (Work, Play), per-PC defaults, restoring on another PC
 5. Hyperfocus nudges at 90, 105 and 120 minutes, logged to the Focus log; hold-to-talk notes
