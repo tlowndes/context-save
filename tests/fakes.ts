@@ -106,6 +106,7 @@ export function fakePorts(init: Partial<FakeDesktop> = {}): { ports: Ports; stat
     quiet: {
       read: async () => state.quiet,
       write: async (text) => void (state.quiet = text),
+      keep: async (text) => void (state.quiet = text),
       clear: async () => void (state.quiet = null),
     },
     clock: {

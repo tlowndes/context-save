@@ -109,6 +109,14 @@ pub fn quiet_write(app: AppHandle, text: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Updates the record only: used when some windows couldn't come back. Nothing is hidden or shown.
+#[tauri::command]
+pub fn quiet_keep(app: AppHandle, text: String) -> Result<(), String> {
+    crate::vault::write_atomic(&file(&app)?, &text).map_err(|e| format!("Couldn't update the undo file. {e}"))?;
+    refresh(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn quiet_clear(app: AppHandle) -> Result<(), String> {
     match fs::remove_file(file(&app)?) {

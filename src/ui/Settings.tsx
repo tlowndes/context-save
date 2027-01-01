@@ -75,6 +75,17 @@ export function Settings({ shell }: { shell: Shell }) {
             showing into its own window first.
           </div>
         </div>
+        <div>
+          <label className="title" htmlFor="quiet-keep">Also keep showing</label>
+          <input
+            id="quiet-keep"
+            className="field plain"
+            value={draft.quietKeep}
+            placeholder="figma.exe, notion.exe"
+            onChange={(e) => set({ quietKeep: e.target.value })}
+          />
+          <div className="help">App file names that Quiet Screen should leave on screen, separated by commas. Teams, Zoom and Slack are always kept.</div>
+        </div>
         {status && <div className={`notice${status.kind === "warn" ? " warn" : ""}`} role="status">{status.text}</div>}
       </div>
       <div className="actions">

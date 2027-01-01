@@ -19,7 +19,7 @@ const apps = (): LiveWindow[] => [
 ];
 
 export function mockShell(): Shell {
-  let settings: AppSettings = { vault: "C:\\Users\\tom\\Vault", pc: "STUDIO-PC", saveShortcut: "Ctrl+Alt+S", restoreShortcut: "Ctrl+Alt+R", quietShortcut: "Ctrl+Alt+Q" };
+  let settings: AppSettings = { vault: "C:\\Users\\tom\\Vault", pc: "STUDIO-PC", saveShortcut: "Ctrl+Alt+S", restoreShortcut: "Ctrl+Alt+R", quietShortcut: "Ctrl+Alt+Q", quietKeep: "" };
   const files = new Map<string, string>();
   const dir = savesDir(settings.vault);
   const seed = (note: string, at: Date, setup: string | null, take: number) => {
@@ -63,6 +63,7 @@ export function mockShell(): Shell {
     quiet: {
       read: async () => quiet,
       write: async (text) => void (quiet = text),
+      keep: async (text) => void (quiet = text),
       clear: async () => void (quiet = null),
     },
     clock: { now: () => new Date(), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) },
@@ -73,6 +74,7 @@ export function mockShell(): Shell {
     setSettings: async (next) => ((settings = next), []),
     pickFolder: async () => "C:\\Users\\tom\\Vault",
     hide: async () => undefined,
+    minimise: async () => undefined,
     show: async () => undefined,
     showCard: async () => undefined,
     hideCard: async () => undefined,

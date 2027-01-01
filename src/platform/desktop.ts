@@ -21,6 +21,8 @@ export interface AppSettings {
   saveShortcut: string;
   restoreShortcut: string;
   quietShortcut: string;
+  /** Extra app file names to keep showing, on top of Teams, Zoom and Slack. Comma separated. */
+  quietKeep: string;
 }
 
 export interface HotkeyFailure {
@@ -42,6 +44,7 @@ export interface Shell {
   setSettings(next: AppSettings): Promise<HotkeyFailure[]>;
   pickFolder(): Promise<string | null>;
   hide(which: "save" | "restore" | "settings"): Promise<void>;
+  minimise(which: "save" | "restore" | "settings"): Promise<void>;
   show(which: "save" | "restore" | "settings"): Promise<void>;
   /** Shows the Quiet Screen card without taking the keyboard, at the height it needs. */
   showCard(height: number): Promise<void>;
@@ -78,6 +81,7 @@ export function desktopShell(): Shell {
     quiet: {
       read: () => invoke<string | null>("quiet_read"),
       write: (text) => invoke("quiet_write", { text }),
+      keep: (text) => invoke("quiet_keep", { text }),
       clear: () => invoke("quiet_clear"),
     },
     clock: {
@@ -96,6 +100,7 @@ export function desktopShell(): Shell {
       return typeof picked === "string" ? picked : null;
     },
     hide: (which) => invoke("hide_window", { which }),
+    minimise: (which) => invoke("minimise_window", { which }),
     show: (which) => invoke("show_window", { which }),
     showCard: (height) => invoke("show_card", { height }),
     hideCard: () => invoke("hide_card"),

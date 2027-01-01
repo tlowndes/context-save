@@ -15,6 +15,8 @@ pub struct Settings {
     pub save_shortcut: String,
     pub restore_shortcut: String,
     pub quiet_shortcut: String,
+    /// Extra app file names Quiet Screen keeps showing, comma separated. Teams, Zoom and Slack always are.
+    pub quiet_keep: String,
 }
 
 impl Default for Settings {
@@ -25,6 +27,7 @@ impl Default for Settings {
             save_shortcut: "Ctrl+Alt+S".into(),
             restore_shortcut: "Ctrl+Alt+R".into(),
             quiet_shortcut: "Ctrl+Alt+Q".into(),
+            quiet_keep: String::new(),
         }
     }
 }
@@ -73,5 +76,6 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"vault":"C:/Vault","saveShortcut":"Ctrl+Alt+1"}"#).unwrap();
         assert_eq!(s.save_shortcut, "Ctrl+Alt+1");
         assert_eq!(s.quiet_shortcut, "Ctrl+Alt+Q");
+        assert_eq!(s.quiet_keep, "");
     }
 }

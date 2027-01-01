@@ -3,7 +3,7 @@
  * back. What is about to change is written down first, so a crash part-way
  * can still be undone.
  */
-import { names, parseRecord, planQuiet, stillHidden, type QuietRecord } from "../core/quiet";
+import { keepSet, names, parseRecord, planQuiet, stillHidden, type QuietRecord } from "../core/quiet";
 import type { LiveWindow, Rect } from "../core/types";
 import type { Ports } from "./ports";
 
@@ -26,10 +26,11 @@ export async function readQuiet(ports: Ports): Promise<QuietRecord | null> {
   return parseRecord(await ports.quiet.read());
 }
 
-export async function goQuiet(ports: Ports, front: number | null): Promise<QuietResult> {
+/** `extra` is the person's own list of apps to keep showing, as typed in Settings. */
+export async function goQuiet(ports: Ports, front: number | null, extra = ""): Promise<QuietResult> {
   const { desktop, quiet } = ports;
   const before = await desktop.listWindows();
-  const plan = planQuiet(before, front);
+  const plan = planQuiet(before, front, keepSet(extra));
   const kept = names(plan.kept);
   if (!plan.hide.length) return { kind: "nothing", kept, missed: [] };
 
@@ -66,6 +67,7 @@ export async function putBack(ports: Ports, opts: PutBackOptions = {}): Promise<
   }
   const back = stillHidden(record, await desktop.listWindows());
   let missed: LiveWindow[] = [];
+  let stillWaiting: QuietRecord | null = null;
   if (back.length) {
     await desktop.unminimiseWindows(back.map((w) => ({ hwnd: w.hwnd, maximised: w.state === "maximised" })));
     const waiting = new Set(back.map((w) => w.hwnd));
@@ -85,14 +87,21 @@ export async function putBack(ports: Ports, opts: PutBackOptions = {}): Promise<
     const order = record.before.map((w) => w.hwnd).filter((h) => open.has(h) && h !== opts.front);
     if (opts.front && open.has(opts.front)) order.unshift(opts.front);
     await desktop.stackWindows(order, opts.focus ?? false);
+
+    // Windows that wouldn't come back stay on the record, so a later press or a restart can still find them.
+    const waitingIds = new Set(missed.map((w) => w.hwnd));
+    if (waitingIds.size) {
+      stillWaiting = { v: 1, before: record.before.filter((b) => waitingIds.has(b.hwnd)), hidden: record.hidden.filter((h) => waitingIds.has(h)) };
+    }
   }
-  await quiet.clear();
+  if (stillWaiting) await quiet.keep(JSON.stringify(stillWaiting satisfies QuietRecord));
+  else await quiet.clear();
   return { kind: "back", count: back.length - missed.length, missed: names(missed) };
 }
 
 /** One press of the shortcut: go quiet, or put everything back. */
-export async function toggleQuiet(ports: Ports, front: number | null): Promise<QuietResult> {
-  return (await putBackIfQuiet(ports, front)) ?? goQuiet(ports, front);
+export async function toggleQuiet(ports: Ports, front: number | null, extra = ""): Promise<QuietResult> {
+  return (await putBackIfQuiet(ports, front)) ?? goQuiet(ports, front, extra);
 }
 
 async function putBackIfQuiet(ports: Ports, front: number | null): Promise<QuietResult | null> {

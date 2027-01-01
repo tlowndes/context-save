@@ -69,7 +69,10 @@ export function QuietCard({ shell }: { shell: Shell }) {
 
   useEffect(() => {
     const onRequest = async (req: QuietRequest) => {
-      if (req.action === "toggle") return run(() => toggleQuiet(shell.ports, req.front));
+      if (req.action === "toggle") {
+        const extra = (await shell.getSettings()).quietKeep;
+        return run(() => toggleQuiet(shell.ports, req.front, extra));
+      }
       await busy.current;
       await putBack(shell.ports).catch(() => undefined);
       await shell.exit();

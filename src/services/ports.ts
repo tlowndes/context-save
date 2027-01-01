@@ -39,6 +39,8 @@ export interface Vault {
 export interface QuietStore {
   read(): Promise<string | null>;
   write(text: string): Promise<void>;
+  /** Updates the record without hiding or showing anything. */
+  keep(text: string): Promise<void>;
   clear(): Promise<void>;
 }
 

@@ -164,3 +164,27 @@ describe("saving and restoring while quiet", () => {
     expect(place(d.state.windows)).toEqual(place(d.start));
   });
 });
+
+describe("Quiet Screen settings and retries", () => {
+  it("keeps the apps the person listed, as well as the call apps", async () => {
+    const d = desk();
+    const figma = win("C:\\Notion.exe", "Notion");
+    d.state.windows.unshift(figma);
+    expect(await goQuiet(d.ports, d.figma.hwnd, "notion.exe")).toMatchObject({ kind: "hidden", kept: ["Notion"] });
+    expect(d.state.windows.find((w) => w.hwnd === figma.hwnd)?.state).toBe("normal");
+  });
+
+  it("keeps a window on the record when it won't come back, and finds it again later", async () => {
+    const d = desk();
+    await goQuiet(d.ports, d.figma.hwnd);
+    d.state.stuck.add(d.firefox.hwnd);
+    expect(await putBack(d.ports)).toMatchObject({ kind: "back", count: 1, missed: ["Firefox"] });
+    expect(d.state.quiet).not.toBeNull();
+    expect(await leftHidden(d.ports)).toBe(1);
+
+    d.state.stuck.clear();
+    expect(await putBack(d.ports)).toMatchObject({ kind: "back", count: 1, missed: [] });
+    expect(d.state.quiet).toBeNull();
+    expect(d.state.windows.find((w) => w.hwnd === d.firefox.hwnd)?.state).toBe("normal");
+  });
+});

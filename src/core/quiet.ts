@@ -41,9 +41,15 @@ export interface QuietPlan {
 
 const canHide = (w: LiveWindow) => w.title !== "Program Manager" && !SHELL_EXES.has(exeName(w.exe));
 
-export function isCallWindow(w: LiveWindow): boolean {
+/** The built-in call apps plus any the person added in Settings, e.g. "figma.exe, notion.exe". */
+export function keepSet(extra: string): Set<string> {
+  const more = extra.split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return new Set([...KEEP_EXES, ...more]);
+}
+
+export function isCallWindow(w: LiveWindow, keep: ReadonlySet<string> = KEEP_EXES): boolean {
   const exe = exeName(w.exe);
-  return KEEP_EXES.has(exe) || (BROWSERS.has(exe) && MEETING_TITLE.test(w.title));
+  return keep.has(exe) || (BROWSERS.has(exe) && MEETING_TITLE.test(w.title));
 }
 
 /**
@@ -51,11 +57,12 @@ export function isCallWindow(w: LiveWindow): boolean {
  * `front` is null when the tray menu was used or the desktop had focus; then
  * the topmost window that isn't a call is taken as the one to show.
  */
-export function planQuiet(live: LiveWindow[], front: number | null): QuietPlan {
+export function planQuiet(live: LiveWindow[], front: number | null, keep: ReadonlySet<string> = KEEP_EXES): QuietPlan {
+  const isCall = (w: LiveWindow) => isCallWindow(w, keep);
   const showing = live.filter((w) => w.state !== "minimised" && canHide(w));
-  const shown = showing.find((w) => w.hwnd === front) ?? showing.find((w) => !isCallWindow(w)) ?? null;
+  const shown = showing.find((w) => w.hwnd === front) ?? showing.find((w) => !isCall(w)) ?? null;
   const rest = showing.filter((w) => w !== shown);
-  return { front: shown, hide: rest.filter((w) => !isCallWindow(w)), kept: rest.filter(isCallWindow) };
+  return { front: shown, hide: rest.filter((w) => !isCall(w)), kept: rest.filter(isCall) };
 }
 
 /** Windows reuses handles, so a handle alone doesn't prove it's the same window. */
